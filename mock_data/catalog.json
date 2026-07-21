@@ -1,0 +1,67 @@
+[
+  {
+    "doc_id": "VNM_bcdk_2024",
+    "company": "VNM",
+    "company_name": "Công ty CP Sữa Việt Nam",
+    "year": 2024,
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VNM_bcdk_2024.csv",
+    "page": 42,
+    "columns": ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"],
+    "key_items": ["tong_tai_san", "von_chu_so_huu", "no_phai_tra", "hang_ton_kho"],
+    "keywords": ["tài sản", "nguồn vốn", "nợ phải trả", "vốn chủ sở hữu", "hàng tồn kho", "tiền", "cân đối kế toán"]
+  },
+  {
+    "doc_id": "VNM_kqkd_2024",
+    "company": "VNM",
+    "company_name": "Công ty CP Sữa Việt Nam",
+    "year": 2024,
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_kqkd_2024.csv",
+    "page": 45,
+    "columns": ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"],
+    "key_items": ["doanh_thu_thuan", "loi_nhuan_gop", "loi_nhuan_sau_thue", "chi_phi_ban_hang"],
+    "keywords": ["doanh thu", "lợi nhuận", "giá vốn", "chi phí", "thuế", "EPS", "lãi cổ phiếu", "kết quả kinh doanh"]
+  },
+  {
+    "doc_id": "VNM_kqkd_2023",
+    "company": "VNM",
+    "company_name": "Công ty CP Sữa Việt Nam",
+    "year": 2023,
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_kqkd_2023.csv",
+    "page": 44,
+    "columns": ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"],
+    "key_items": ["doanh_thu_thuan", "loi_nhuan_gop", "loi_nhuan_sau_thue"],
+    "keywords": ["doanh thu", "lợi nhuận", "giá vốn", "chi phí", "thuế", "kết quả kinh doanh"]
+  },
+  {
+    "doc_id": "HPG_bcdk_2024",
+    "company": "HPG",
+    "company_name": "Công ty CP Tập đoàn Hòa Phát",
+    "year": 2024,
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/HPG_bcdk_2024.csv",
+    "page": 55,
+    "columns": ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"],
+    "key_items": ["tong_tai_san", "von_chu_so_huu", "no_phai_tra", "no_dai_han"],
+    "keywords": ["tài sản", "nguồn vốn", "nợ phải trả", "vốn chủ sở hữu", "cân đối kế toán", "nợ dài hạn"]
+  },
+  {
+    "doc_id": "HPG_kqkd_2024",
+    "company": "HPG",
+    "company_name": "Công ty CP Tập đoàn Hòa Phát",
+    "year": 2024,
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/HPG_kqkd_2024.csv",
+    "page": 58,
+    "columns": ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"],
+    "key_items": ["doanh_thu_thuan", "loi_nhuan_gop", "loi_nhuan_sau_thue", "chi_phi_lai_vay"],
+    "keywords": ["doanh thu", "lợi nhuận", "giá vốn", "lãi vay", "thép", "kết quả kinh doanh"]
+  }
+]

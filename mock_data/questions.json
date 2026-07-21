@@ -1,0 +1,22 @@
+[
+  {
+    "id": 1,
+    "question": "Doanh thu thuần của Công ty CP Sữa Việt Nam (VNM) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 2,
+    "question": "Lợi nhuận sau thuế của VNM năm 2024 tăng hay giảm so với năm 2023, chênh lệch bao nhiêu?"
+  },
+  {
+    "id": 3,
+    "question": "Tổng tài sản của Hòa Phát (HPG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 4,
+    "question": "Tỉ lệ nợ trên vốn chủ sở hữu (D/E ratio) của HPG năm 2024 là bao nhiêu?"
+  },
+  {
+    "id": 5,
+    "question": "So sánh lợi nhuận gộp của VNM và HPG năm 2024, công ty nào cao hơn và chênh lệch bao nhiêu?"
+  }
+]
