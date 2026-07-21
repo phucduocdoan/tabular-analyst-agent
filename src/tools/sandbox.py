@@ -27,30 +27,23 @@ def session_dir(session_id: str) -> Path:
     return path
 
 
-
 def _result_payload(returncode: int, stdout: bytes, stderr: bytes) -> str:
     max_chars = settings.max_output_chars
     payload = {
         "exit_code": returncode,
         "stdout": stdout.decode("utf-8", errors="replace")[-max_chars:],
-        "stderr": stderr.decode("utf-8", errors="replace")[-max_chars // 2 :],
+        "stderr": stderr.decode("utf-8", errors="replace")[-max_chars // 2:],
         "execution_backend": settings.execution_backend,
     }
     return json.dumps(payload, ensure_ascii=False)
 
 
 async def run_python_local(session_id: str, code: str, timeout: int | None = None) -> str:
-    """Run generated Python with the current interpreter.
-
-    This is convenient for local prototyping, but it is NOT a security sandbox.
-    The process runs with the same OS permissions as the FastAPI application.
-    """
     workspace = session_dir(session_id)
     script = workspace / "_agent_code.py"
     script.write_text(code, encoding="utf-8")
     timeout = timeout or settings.execution_timeout_seconds
 
-    # Do not forward app secrets such as GOOGLE_API_KEY to generated code.
     child_env = {
         "PATH": os.environ.get("PATH", ""),
         "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
@@ -80,7 +73,6 @@ async def run_python_local(session_id: str, code: str, timeout: int | None = Non
 
 
 async def run_python_in_docker(session_id: str, code: str, timeout: int | None = None) -> str:
-    """Run generated Python inside an isolated Docker container."""
     workspace = session_dir(session_id)
     script = workspace / "_agent_code.py"
     script.write_text(code, encoding="utf-8")
