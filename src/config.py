@@ -5,11 +5,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    google_api_key: str
-    gemini_model: str = "gemini-2.5-pro"
+    vllm_base_url: str = "http://localhost:8000/v1"
+    vllm_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    embedding_model: str = "bkai-foundation-models/vietnamese-bi-encoder"
+    embedding_device: str = "cpu"
 
-    # local: run generated Python with the current interpreter (prototype only)
-    # docker: run generated Python in an isolated container
     execution_backend: Literal["local", "docker"] = "local"
     sandbox_image: str = "data-chat-sandbox:latest"
     execution_timeout_seconds: int = 25

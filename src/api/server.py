@@ -14,12 +14,11 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
-from agents.chat_agent import build_agent, stream_agent
+from agents.tabular_agent.agent import TabularAgent
 from config import settings
 from tools.sandbox import session_dir
 
 _CHECKPOINTS_DB = "checkpoints.db"
-
 _ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
 _SAFE_FILENAME = re.compile(r"[^a-zA-Z0-9._ -]+")
 _SAFE_SESSION_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -29,11 +28,11 @@ _SAFE_SESSION_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 async def lifespan(app: FastAPI):
     async with AsyncSqliteSaver.from_conn_string(_CHECKPOINTS_DB) as checkpointer:
         app.state.checkpointer = checkpointer
-        app.state.agents = {}  # session_id -> compiled agent
+        app.state.agents: dict[str, TabularAgent] = {}
         yield
 
 
-app = FastAPI(title="DeepAgents Data Chat", lifespan=lifespan)
+app = FastAPI(title="CSV Chat", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
@@ -72,7 +71,10 @@ async def list_sessions() -> list[dict]:
 async def create_session(req: Request) -> dict[str, str]:
     session_id = uuid.uuid4().hex
     session_dir(session_id)
-    req.app.state.agents[session_id] = build_agent(session_id, req.app.state.checkpointer)
+    req.app.state.agents[session_id] = TabularAgent(
+        session_id=session_id,
+        checkpointer=req.app.state.checkpointer,
+    )
     return {"session_id": session_id}
 
 
@@ -110,13 +112,14 @@ async def upload_file(session_id: str, file: UploadFile = File(...)) -> dict:
 async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
     agent = req.app.state.agents.get(request.session_id)
     if agent is None:
-        # Server may have restarted; rebuild agent if workspace still on disk
         if not (settings.workspace_root / request.session_id).exists():
             raise HTTPException(404, "Session không tồn tại")
-        agent = build_agent(request.session_id, req.app.state.checkpointer)
+        agent = TabularAgent(
+            session_id=request.session_id,
+            checkpointer=req.app.state.checkpointer,
+        )
         req.app.state.agents[request.session_id] = agent
 
-    # Persist title on first message so the sidebar can show it
     try:
         workspace = session_dir(request.session_id)
         meta_file = workspace / "meta.json"
@@ -131,7 +134,7 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
 
     async def event_source():
         try:
-            async for event in stream_agent(agent, request.session_id, request.message):
+            async for event in agent.stream(request.message, thread_id=request.session_id):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except Exception as exc:
             error = {"event": "error", "message": str(exc)}
