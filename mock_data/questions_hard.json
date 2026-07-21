@@ -1,0 +1,42 @@
+[
+  {
+    "id": 11,
+    "question": "Tốc độ tăng trưởng doanh thu thuần của VNM từ năm 2023 đến năm 2024 là bao nhiêu? Tính (DTT 2024 - DTT 2023) / DTT 2023, kết quả dạng thập phân."
+  },
+  {
+    "id": 12,
+    "question": "Hệ số thanh toán hiện hành (Current Ratio) của VNM năm 2024 là bao nhiêu? Tính tài sản ngắn hạn / nợ ngắn hạn, kết quả dạng thập phân."
+  },
+  {
+    "id": 13,
+    "question": "Khả năng thanh toán lãi vay (Interest Coverage Ratio) của HPG năm 2024 là bao nhiêu? Tính (lợi nhuận trước thuế + chi phí lãi vay) / chi phí lãi vay, kết quả dạng thập phân."
+  },
+  {
+    "id": 14,
+    "question": "Vòng quay tổng tài sản (Asset Turnover) của VNM năm 2024 là bao nhiêu? Tính doanh thu thuần / tổng tài sản cuối kỳ, kết quả dạng thập phân."
+  },
+  {
+    "id": 15,
+    "question": "Chênh lệch vòng quay tổng tài sản HPG trừ VNM năm 2024 là bao nhiêu? Tính Asset Turnover HPG trừ Asset Turnover VNM (mỗi cái = doanh thu thuần / tổng tài sản cuối kỳ), kết quả dạng thập phân."
+  },
+  {
+    "id": 16,
+    "question": "Biên lợi nhuận gộp (Gross Margin) của VNM năm 2024 cao hơn năm 2023 bao nhiêu? Tính gross margin 2024 trừ gross margin 2023, trong đó gross margin = lợi nhuận gộp / doanh thu thuần, kết quả dạng thập phân."
+  },
+  {
+    "id": 17,
+    "question": "Hệ số nhân vốn chủ sở hữu (Equity Multiplier) của VNM năm 2024 là bao nhiêu? Tính tổng tài sản cuối kỳ / vốn chủ sở hữu cuối kỳ, kết quả dạng thập phân."
+  },
+  {
+    "id": 18,
+    "question": "CAGR lợi nhuận sau thuế của VNM từ năm 2022 đến năm 2024 là bao nhiêu? Tính (LNST_2024 / LNST_2022)^(1/2) - 1. LNST 2022 lấy từ cột nam_truoc của báo cáo KQKD năm 2023, kết quả dạng thập phân."
+  },
+  {
+    "id": 19,
+    "question": "Tỷ lệ lợi nhuận giữ lại (Retention Ratio) của VNM năm 2024 là bao nhiêu? Tính (LNST chưa phân phối cuối kỳ - LNST chưa phân phối đầu kỳ) / lợi nhuận sau thuế năm 2024, kết quả dạng thập phân."
+  },
+  {
+    "id": 20,
+    "question": "Chênh lệch biên lợi nhuận gộp VNM trừ HPG năm 2024 là bao nhiêu? Tính gross margin VNM trừ gross margin HPG, trong đó gross margin = lợi nhuận gộp / doanh thu thuần, kết quả dạng thập phân."
+  }
+]

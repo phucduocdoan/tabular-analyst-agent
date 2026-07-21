@@ -1,0 +1,123 @@
+[
+  {
+    "doc_id": "HPG_bcdk_2024",
+    "csv_path": "data/HPG_bcdk_2024.csv",
+    "description": "File chứa dữ liệu Bảng cân đối kế toán năm 2024 của Tập đoàn Hòa Phát (HPG), so sánh với số liệu năm trước.",
+    "keywords": [
+      "bảng cân đối kế toán",
+      "báo cáo tài chính",
+      "hpg",
+      "hòa phát",
+      "tài sản",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "2024",
+      "chi_tieu",
+      "ma_so",
+      "thuyet_minh",
+      "nam_nay",
+      "nam_truoc"
+    ],
+    "key_items": [
+      "BẢNG CÂN ĐỐI KẾ TOÁN",
+      "Tại ngày 31 tháng 12 năm 2024 (Đơn vị: VNĐ)",
+      "TÀI SẢN"
+    ]
+  },
+  {
+    "doc_id": "HPG_kqkd_2024",
+    "csv_path": "data/HPG_kqkd_2024.csv",
+    "description": "Báo cáo kết quả hoạt động kinh doanh năm 2024 của Tập đoàn Hòa Phát (HPG), so sánh với số liệu năm trước.",
+    "keywords": [
+      "báo cáo tài chính",
+      "kết quả kinh doanh",
+      "doanh thu",
+      "lợi nhuận",
+      "HPG",
+      "Hòa Phát",
+      "2024",
+      "chi_tieu",
+      "ma_so",
+      "thuyet_minh",
+      "nam_nay",
+      "nam_truoc"
+    ],
+    "key_items": [
+      "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH",
+      "Năm tài chính kết thúc ngày 31 tháng 12 năm 2024 (Đơn vị: VNĐ)",
+      "1. Doanh thu bán hàng và cung cấp dịch vụ"
+    ]
+  },
+  {
+    "doc_id": "VNM_bcdk_2024",
+    "csv_path": "data/VNM_bcdk_2024.csv",
+    "description": "Bảng cân đối kế toán năm 2024 của Công ty Cổ phần Sữa Việt Nam (Vinamilk - VNM), so sánh số liệu với năm trước.",
+    "keywords": [
+      "báo cáo tài chính",
+      "bảng cân đối kế toán",
+      "tài chính",
+      "kế toán",
+      "VNM",
+      "Vinamilk",
+      "2024",
+      "chi_tieu",
+      "ma_so",
+      "thuyet_minh",
+      "nam_nay",
+      "nam_truoc"
+    ],
+    "key_items": [
+      "BẢNG CÂN ĐỐI KẾ TOÁN",
+      "Tại ngày 31 tháng 12 năm 2024 (Đơn vị: VNĐ)",
+      "TÀI SẢN"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2023",
+    "csv_path": "data/VNM_kqkd_2023.csv",
+    "description": "Báo cáo kết quả hoạt động kinh doanh năm 2023 của Công ty Cổ phần Sữa Việt Nam (Vinamilk - mã VNM), so sánh với năm trước.",
+    "keywords": [
+      "kết quả kinh doanh",
+      "báo cáo tài chính",
+      "doanh thu",
+      "lợi nhuận",
+      "VNM",
+      "Vinamilk",
+      "2023",
+      "chi_tieu",
+      "ma_so",
+      "thuyet_minh",
+      "nam_nay",
+      "nam_truoc"
+    ],
+    "key_items": [
+      "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH",
+      "Năm tài chính kết thúc ngày 31 tháng 12 năm 2023 (Đơn vị: VNĐ)",
+      "1. Doanh thu bán hàng và cung cấp dịch vụ"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2024",
+    "csv_path": "data/VNM_kqkd_2024.csv",
+    "description": "Tệp này chứa báo cáo kết quả hoạt động kinh doanh của công ty Vinamilk (VNM) cho năm tài chính 2024, so sánh với số liệu của năm trước.",
+    "keywords": [
+      "báo cáo tài chính",
+      "kết quả kinh doanh",
+      "VNM",
+      "Vinamilk",
+      "doanh thu",
+      "lợi nhuận",
+      "năm 2024",
+      "chi_tieu",
+      "ma_so",
+      "thuyet_minh",
+      "nam_nay",
+      "nam_truoc"
+    ],
+    "key_items": [
+      "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH",
+      "Năm tài chính kết thúc ngày 31 tháng 12 năm 2024 (Đơn vị: VNĐ)",
+      "1. Doanh thu bán hàng và cung cấp dịch vụ"
+    ]
+  }
+]
