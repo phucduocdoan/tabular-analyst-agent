@@ -5,22 +5,23 @@ so all companies in the dataset are handled correctly.
 """
 from __future__ import annotations
 
-from llm.factory import get_chat_model
-from modules.rag.parser.prompt import SYSTEM_PROMPT
+from llm.factory import get_catalog_llm
+from agents.tabular_agent.prompt import get_parser_prompt
 from schemas.retrieval import ParsedQuery
 
 
 class LLMParser:
-    def __init__(self) -> None:
-        self._llm = get_chat_model(temperature=0)
+    def __init__(self, schema_mode: str = "general") -> None:
+        self._llm = get_catalog_llm()
+        self._schema_mode = schema_mode
 
     def parse(self, question: str) -> ParsedQuery:
         structured = self._llm.with_structured_output(ParsedQuery)
         return structured.invoke([
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": get_parser_prompt(self._schema_mode)},
             {"role": "user", "content": question},
         ])
 
 
-def parse_query(question: str) -> ParsedQuery:
-    return LLMParser().parse(question)
+def parse_query(question: str, schema_mode: str = "general") -> ParsedQuery:
+    return LLMParser(schema_mode=schema_mode).parse(question)
