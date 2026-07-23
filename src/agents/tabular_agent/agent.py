@@ -174,9 +174,10 @@ class TabularAgent(BaseAgent):
 
                 kind = event["event"]
                 source = (event.get("metadata") or {}).get("langgraph_node")
-                if kind == "on_chat_model_stream":
-                    if source != "agent":
-                        continue
+                if kind == "on_chain_start":
+                    if source in {"intent", "rewrite", "retrieval", "self_correct"}:
+                        yield {"event": "node_start", "node": source}
+                elif kind == "on_chat_model_stream":
                     chunk = event["data"]["chunk"]
                     content = chunk.content
                     if isinstance(content, str) and content:
