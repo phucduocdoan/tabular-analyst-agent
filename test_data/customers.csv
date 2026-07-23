@@ -1,0 +1,7 @@
+customer_id,name,region,segment
+C001,Nguyễn Văn An,Hà Nội,Enterprise
+C002,Trần Thị Bích,TP.HCM,SMB
+C003,Lê Minh Cường,Đà Nẵng,Enterprise
+C004,Phạm Thị Dung,Hà Nội,SMB
+C005,Hoàng Văn Em,TP.HCM,Enterprise
+C006,Đỗ Thị Phương,Cần Thơ,SMB
