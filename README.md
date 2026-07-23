@@ -1,35 +1,37 @@
 # tabular-analyst-agent
 
-RAG over tabular data (CSV/XLSX) → sinh pandas code → thực thi → trả kết quả số.
+Chat với dữ liệu bảng (CSV/XLSX): upload → indexed vào pgvector → hỏi bằng tiếng Việt → LangGraph agent sinh pandas code trong sandbox → trả kết quả số.
 
-Hỗ trợ hai domain (competition / general) và hai chế độ thực thi (fast / agent).
+Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat streaming qua FastAPI, batch runner cho pipeline eval).
 
 ---
 
-## Tổng quan
+## Tổng quan luồng
 
+```mermaid
+flowchart LR
+    UP["Upload CSV / XLSX"] --> PROF["profile + LLM describe"] --> INDEX["embed + upsert pgvector"] --> RETRIEVE
+    Q["Câu hỏi"] --> INTENT["intent"] --> REWRITE["rewrite"] --> RETRIEVE["retrieval<br/>(multi-query + HyDE + RRF)"]
+
+    subgraph GRAPH["LangGraph agent"]
+        direction TB
+        AGENT["agent"]
+        TOOLS["tools<br/>quick_solve / profile_file / execute_python"]
+        SELF["self_correct<br/>nếu code lỗi"]
+        AGENT <-->|tool calls| TOOLS
+        TOOLS -->|error| SELF --> AGENT
+    end
+
+    RETRIEVE --> AGENT
+    AGENT --> ANSWER["answer (float)"]
 ```
-Câu hỏi
-  → Retrieve (BM25 + semantic embedding + RRF)
-  → Sinh pandas code (LLM hoặc agent loop)
-  → Thực thi code trong sandbox
-  → Kết quả (float)
-```
 
-### Hai domain
+### Hai schema mode
 
-| Domain | Mô tả | Retrieval |
+| Mode | Mô tả | Retrieval |
 |---|---|---|
-| `competition` | BCTC Việt Nam — naming convention `{TICKER}_{TYPE}_{YEAR}.csv` | Hard filter (company + year) → BM25 + semantic |
-| `general` | Bất kỳ CSV nào — catalog mô tả bằng LLM | Full scan → BM25 + semantic |
-
-### Hai chế độ thực thi
-
-| Mode | Mô tả | Tốc độ |
-|---|---|---|
-| `fast` | 1 LLM call → code string → execute | Nhanh |
-| `agent` | DeepAgents loop (profile → viết code → chạy → sửa lỗi) | Chính xác hơn với câu hỏi phức tạp |
-| `hybrid` | Fast trước, fallback sang agent nếu thất bại | Cân bằng |
+| `general` (default) | Bất kỳ CSV/XLSX nào — catalog mô tả bằng LLM | BM25 + semantic + RRF (batch) / multi-query + HyDE + RRF pgvector (chat) |
+| `bctc` | BCTC Việt Nam — naming convention `{TICKER}_{TYPE}_{YEAR}.csv` | Query parser (company + year) → hard filter → BM25 + semantic |
 
 ---
 
@@ -38,31 +40,65 @@ Câu hỏi
 ```
 src/
   agents/
-    chat_agent.py          # Chatbot stateful, stream SSE qua web
-    analysis_agent.py      # Agent loop stateless cho pipeline
+    base/                  # BaseAgent (model + tools + checkpointer)
+    tabular_agent/
+      agent.py             # TabularAgent — .run() cho batch, .stream() cho chat
+      graph.py             # LangGraph: intent → rewrite → retrieval → agent ⇄ tools
+      node.py              # node factories (intent, rewrite, retrieval, agent, tools, self_correct)
+      state.py             # TabularState + ParsedQuery + _fresh_turn_state
+      prompt.py            # general-first prompts + BCTC domain layer
+      tools/
+        registry.py        # LangChain tool wiring
+        profile.py         # profile_file
+        search.py          # search_tables
+        quick_solve/       # single-shot codegen + sandbox execute + repair
 
-  modules/
-    types.py               # RetrievedTable dataclass (dùng chung)
-    retrieval/
-      competition/
-        parser.py          # ParsedQuery — extract company, year, metric
-        catalog.py         # Build catalog từ {TICKER}_{TYPE}_{YEAR}.csv
-        retriever.py       # BM25Retriever + HybridRetriever
-      general/
-        catalog.py         # Build catalog — LLM mô tả từng file
-        retriever.py       # GeneralRetriever (BM25 + semantic)
-    execution/
-      code_generator.py    # Sinh pandas code (1 LLM call)
+  rag/
+    catalog/               # build catalog cho general/bctc
+    parser/                # LLM query parser (ParsedQuery)
+    retriever/             # bm25 + semantic + hybrid + RRF (rrf_fuse + rrf_merge_by_key)
 
-  pipeline/
-    runner.py              # Batch runner: questions → predictions.json
+  db/
+    models.py              # CsvCatalog + FileIndexStatus (SQLAlchemy async)
+    catalog_store.py       # upsert / search (pgvector cosine) / delete
+    index_status_store.py  # per-file indexing state
+    engine.py              # AsyncEngine + AsyncSessionLocal
 
   api/
-    server.py              # FastAPI: upload, chat/stream (SSE)
+    server.py              # FastAPI app + AsyncSqliteSaver checkpointer
+    deps.py                # make_pgvector_retrieve_fn (multi-query + HyDE + RRF)
+    routers/
+      ui.py                # static index.html
+      sessions.py          # POST /api/session, POST /api/upload/{sid}, GET /api/session/{sid}/files
+      chat.py              # POST /api/chat/stream (SSE)
+    openai_adapter.py
 
-  eval/                    # Chấm điểm retrieval + answer + execution
-  tools/                   # Sandbox execution, profiler
-  config.py                # Pydantic settings từ .env
+  pipeline/
+    runner.py              # Batch: HybridRetriever pre-retrieve → TabularAgent.run() → runs/<timestamp>/
+
+  llm/factory.py           # get_chat_model + get_embeddings routing
+  tools/
+    sandbox.py             # local/docker sandbox + session_dir + stage_workspace_file
+    profiler.py            # profile_file (columns + samples + hash cache)
+  eval/
+    run_eval.py            # scorer: nhận predictions JSON / run folder → scores + debug.json
+    score_retrieval.py     # F2 macro (50% competition score)
+    score_answer.py        # answer accuracy với tolerance (25%)
+    score_execution.py     # chạy pandas_query qua exec() và so với gold (25%)
+
+runs/                      # output của pipeline.runner (gitignored)
+  <timestamp>_<mode>_<questions>/
+    predictions.json       # raw agent output
+    meta.json              # run config (questions, catalog, mode, ...)
+    scores.json            # numeric scores (sau khi chạy eval)
+    debug.json             # per-question merged view: pred vs gold
+    report.txt             # text report
+  schemas/                 # RetrievedTable + ParsedQuery dataclasses
+  config.py                # pydantic settings
+
+alembic/                   # migrations (csv_catalog, file_index_status)
+docker-compose.yml         # postgres + pgvector
+tests/                     # xem mục Testing
 ```
 
 ---
@@ -72,8 +108,7 @@ src/
 - Python 3.11+
 - [`uv`](https://github.com/astral-sh/uv)
 - Google AI Studio API key
-
-Docker chỉ cần khi dùng `EXECUTION_BACKEND=docker`.
+- Docker (cho Postgres/pgvector, và sandbox backend nếu chọn `docker`)
 
 ---
 
@@ -84,6 +119,12 @@ cp .env.example .env
 # Điền GOOGLE_API_KEY vào .env
 
 uv sync
+
+# Khởi động Postgres + pgvector
+docker-compose up -d postgres
+
+# Chạy migrations
+uv run alembic upgrade head
 ```
 
 ---
@@ -96,33 +137,52 @@ uv run uvicorn api.server:app --reload --port 8000
 
 Mở `http://localhost:8000` → upload CSV → hỏi bằng tiếng Việt.
 
+### API endpoints
+
+| Method | Path | Mô tả |
+|---|---|---|
+| POST | `/api/session` | Tạo session_id mới |
+| POST | `/api/upload/{sid}` | Upload CSV/XLSX, trigger index async (profile → LLM describe → embed → pgvector upsert) |
+| GET | `/api/session/{sid}/files` | Trạng thái index từng file (`pending` / `ready` / `failed`) |
+| POST | `/api/chat/stream` | SSE stream: `token`, `tool_start`, `tool_result`, `error`, `done` |
+
 ---
 
-## Batch runner (pipeline)
+## Batch runner + Eval
+
+### Luồng chuẩn
+
+```
+pipeline.runner  →  runs/<timestamp>/predictions.json + meta.json
+eval.run_eval    →  runs/<timestamp>/scores.json + debug.json + report.txt
+```
 
 ### Competition mode (BCTC)
 
 ```bash
 # Bước 1: Build catalog
-uv run python -m modules.retrieval.competition.catalog \
+uv run python -m rag.catalog.bctc \
   --data-dir mock_data/data \
   --output   mock_data/catalog.json
 
-# Bước 2: Chạy pipeline
+# Bước 2: Chạy pipeline → tự tạo run folder
 uv run python -m pipeline.runner \
   --questions      mock_data/questions_all.json \
   --catalog        mock_data/catalog.json \
   --data-dir       mock_data \
-  --output         predictions.json \
-  --retriever-mode competition \
-  --mode           hybrid
+  --retriever-mode competition
+
+# Bước 3: Chấm điểm (truyền vào folder vừa tạo)
+uv run python -m eval.run_eval \
+  --predictions  runs/2026-07-23_143022_bctc_questions_all/ \
+  --ground-truth mock_data/answers_all.json
 ```
 
 ### General mode (CSV bất kỳ)
 
 ```bash
 # Bước 1: Build catalog (LLM mô tả từng file)
-uv run python -m modules.retrieval.general.catalog \
+uv run python -m rag.catalog.general \
   --data-dir mock_data/data \
   --output   mock_data/general_catalog.json
 
@@ -131,17 +191,35 @@ uv run python -m pipeline.runner \
   --questions      mock_data/questions_all.json \
   --catalog        mock_data/general_catalog.json \
   --data-dir       mock_data \
-  --output         predictions_general.json \
-  --retriever-mode general \
-  --mode           hybrid
+  --retriever-mode general
+
+# Bước 3: Chấm điểm
+uv run python -m eval.run_eval \
+  --predictions  runs/<timestamp>_general_questions_all/ \
+  --ground-truth mock_data/answers_all.json
 ```
 
-### Chấm điểm
+### Output mỗi run
+
+| File | Nội dung |
+|---|---|
+| `predictions.json` | Raw agent output: `id`, `question`, `relevant_docs`, `pandas_query`, `answer` |
+| `meta.json` | Config của run: questions, catalog, mode, timestamp |
+| `scores.json` | `weighted_score`, `retrieval_f2_macro`, `answer_accuracy`, `execution_accuracy` |
+| `debug.json` | Per-question: `pred_answer` vs `gold_answer`, `exec_result`, `exec_error`, `retrieval_f2`, `pred_docs` vs `gold_docs` |
+| `report.txt` | Text report in-terminal |
+
+### Tùy chọn khác
 
 ```bash
-uv run python -m eval.run_eval \
-  --predictions  predictions.json \
-  --ground-truth mock_data/answers_all.json
+# Chỉ score một file predictions.json có sẵn (không ghi vào folder)
+uv run python -m eval.run_eval --predictions predictions.json
+
+# Self-check: dùng ground truth làm predictions (kỳ vọng score = 1.0)
+uv run python -m eval.run_eval
+
+# Override output path (legacy — lưu trực tiếp ra file thay vì folder)
+uv run python -m pipeline.runner --questions ... --catalog ... --output predictions.json
 ```
 
 ---
@@ -154,7 +232,7 @@ uv run python -m eval.run_eval \
 EXECUTION_BACKEND=local
 ```
 
-Code sinh ra chạy bằng subprocess trong workspace của session. Không cần Docker. **Chỉ dùng với người dùng tin cậy** — không phải production sandbox.
+Code sinh ra chạy bằng subprocess trong session workspace. Không cần Docker. **Chỉ dùng với người dùng tin cậy** — không phải production sandbox.
 
 ### Docker
 
@@ -171,14 +249,32 @@ Docker mode: tắt network, read-only root filesystem, drop capabilities, giới
 
 ---
 
-## Kết quả đánh giá (mock data)
+## Testing
 
-| Pipeline | Weighted Score | Retrieval F2 | Answer Acc | Execution Acc |
-|---|---|---|---|---|
-| competition / hybrid | **0.9875** | 0.9750 | 1.0000 | 1.0000 |
-| general / hybrid | — | 0.6914* | 1.0000 | 1.0000 |
+```
+tests/
+├── conftest.py            # sys.path bootstrap + shared fixtures (repo_root, catalog_path, mock_data_dir)
+├── unit/
+│   ├── rag/               # bm25, rrf, catalog_prompt (P0 DESCRIBE brace guard), compact_profile
+│   ├── agent/             # state, prompt, routing, graph
+│   ├── tools/             # sandbox, quick_solve, profiler_cache
+│   ├── llm/               # factory_routing
+│   └── db/                # catalog_store, index_status_store (mocks AsyncSessionLocal)
+├── integration/           # index_file_flow, retrieve_fn, pipeline_batch, stream_timeout
+├── api/                   # test_files_endpoint (TestClient, không cần lifespan/DB)
+└── live/                  # env-gated end-to-end (Postgres + LLM + local server)
+```
 
-*Retrieval F2 thấp là artifact của mock catalog nhỏ (5 file, top_k=5 trả toàn bộ). Answer accuracy vẫn 1.0.
+```bash
+# Default (không cần Postgres/LLM)
+uv run pytest tests -q --ignore=tests/live
+
+# Live e2e (index + retrieve qua pgvector thực)
+RUN_LIVE_TESTS=1 uv run pytest tests/live/test_index_e2e.py -q
+
+# Live API endpoints (cần server chạy ở localhost:17823 + test_data/*.csv)
+uv run pytest tests/live/test_endpoints_live.py -q
+```
 
 ---
 
@@ -188,5 +284,11 @@ Docker mode: tắt network, read-only root filesystem, drop capabilities, giới
 |---|---|---|
 | `GOOGLE_API_KEY` | *(bắt buộc)* | Google AI Studio key |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Model dùng cho LLM calls |
-| `EXECUTION_BACKEND` | `local` | `local` hoặc `docker` |
+| `EMBEDDING_MODEL` | `bkai-foundation-models/vietnamese-bi-encoder` | Local bi-encoder (768-dim) |
+| `EMBEDDING_DEVICE` | `cpu` | `cuda` / `cpu` |
+| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb` | Postgres + pgvector |
+| `SCHEMA_MODE` | `general` | `general` / `bctc` |
+| `EXECUTION_BACKEND` | `local` | `local` / `docker` |
 | `SANDBOX_IMAGE` | `data-chat-sandbox:latest` | Docker image cho sandbox |
+| `AGENT_RUN_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.run()` |
+| `AGENT_STREAM_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.stream()` |

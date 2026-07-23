@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
+
+from agents.tabular_agent.agent import TabularAgent
+from api.deps import (
+    ALLOWED_EXTENSIONS,
+    SAFE_FILENAME,
+    SAFE_SESSION_ID,
+    make_pgvector_retrieve_fn,
+)
+from config import settings
+from db import catalog_store, index_status_store
+from llm.factory import get_catalog_llm
+from rag.catalog.general import _compact_profile, _llm_describe
+from rag.retriever.semantic import get_embeddings
+from tools.profiler import WorkbookProfiler
+from tools.sandbox import session_dir
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api", tags=["sessions"])
+
+
+@router.get("/sessions")
+async def list_sessions() -> list[dict]:
+    root = settings.workspace_root.resolve()
+    if not root.exists():
+        return []
+    sessions = []
+    for d in root.iterdir():
+        if not d.is_dir():
+            continue
+        meta_file = d / "meta.json"
+        if not meta_file.exists():
+            continue
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            sessions.append({"session_id": d.name, **meta})
+        except Exception:
+            pass
+    sessions.sort(key=lambda s: s.get("created_at", ""), reverse=True)
+    return sessions
+
+
+@router.post("/session")
+async def create_session(req: Request) -> dict[str, str]:
+    session_id = uuid.uuid4().hex
+    session_dir(session_id)
+    req.app.state.agents[session_id] = TabularAgent(
+        session_id=session_id,
+        checkpointer=req.app.state.checkpointer,
+        retrieve_fn=make_pgvector_retrieve_fn(session_id),
+    )
+    return {"session_id": session_id}
+
+
+@router.delete("/session/{session_id}")
+async def delete_session(session_id: str, req: Request) -> dict:
+    if not SAFE_SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Session ID không hợp lệ")
+    workspace = (settings.workspace_root / session_id).resolve()
+    if settings.workspace_root.resolve() not in workspace.parents:
+        raise HTTPException(400, "Session ID không hợp lệ")
+    if not workspace.exists():
+        raise HTTPException(404, "Session không tồn tại")
+    req.app.state.agents.pop(session_id, None)
+    shutil.rmtree(workspace, ignore_errors=True)
+    await catalog_store.delete_session(session_id)
+    await index_status_store.delete_session(session_id)
+    return {"ok": True}
+
+
+@router.get("/session/{session_id}/files")
+async def list_session_files(session_id: str) -> list[dict]:
+    if not SAFE_SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Session ID không hợp lệ")
+    return await index_status_store.list_for_session(session_id)
+
+
+async def _index_file(session_id: str, file_path: Path) -> None:
+    """Background: profile file, embed description, upsert to pgvector catalog."""
+    filename = file_path.name
+    try:
+        await index_status_store.upsert_status(session_id, filename, "pending")
+    except Exception as exc:
+        logger.warning(
+            "index status pending failed session_id=%s file=%s: %s",
+            session_id, filename, exc, exc_info=True,
+        )
+
+    try:
+        profile_json = WorkbookProfiler().profile(str(file_path))
+        compact = _compact_profile(profile_json)
+        llm = get_catalog_llm()
+        description, keywords = await asyncio.get_event_loop().run_in_executor(
+            None, _llm_describe, compact, llm
+        )
+        embedding = get_embeddings().embed_query(description + " " + " ".join(keywords))
+        csv_path = f"data/{filename}"
+        await catalog_store.upsert(session_id, filename, csv_path, description, keywords, embedding)
+        await index_status_store.upsert_status(session_id, filename, "ready")
+    except Exception as exc:
+        logger.warning(
+            "catalog indexing failed session_id=%s file=%s: %s",
+            session_id, filename, exc, exc_info=True,
+        )
+        try:
+            await index_status_store.upsert_status(session_id, filename, "failed", str(exc))
+        except Exception:
+            logger.exception("failed to mark index status as failed")
+
+
+@router.post("/upload/{session_id}")
+async def upload_file(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+) -> dict:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in ALLOWED_EXTENSIONS:
+        raise HTTPException(400, "Chỉ hỗ trợ CSV/XLS/XLSX")
+
+    raw = await file.read()
+    if len(raw) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"File vượt quá {settings.max_upload_mb} MB")
+
+    safe_name = SAFE_FILENAME.sub("_", Path(file.filename or f"data{suffix}").name)
+    data_dir = session_dir(session_id) / "data"
+    data_dir.mkdir(exist_ok=True)
+    dest = data_dir / safe_name
+    dest.write_bytes(raw)
+    background_tasks.add_task(_index_file, session_id, dest)
+    return {"filename": safe_name, "size": len(raw)}
