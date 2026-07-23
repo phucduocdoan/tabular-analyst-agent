@@ -75,13 +75,25 @@ src/
     openai_adapter.py
 
   pipeline/
-    runner.py              # Batch: HybridRetriever pre-retrieve → TabularAgent.run() → predictions.json
+    runner.py              # Batch: HybridRetriever pre-retrieve → TabularAgent.run() → runs/<timestamp>/
 
   llm/factory.py           # get_chat_model + get_embeddings routing
   tools/
     sandbox.py             # local/docker sandbox + session_dir + stage_workspace_file
     profiler.py            # profile_file (columns + samples + hash cache)
-  eval/                    # score_retrieval / score_answer / score_execution / run_eval
+  eval/
+    run_eval.py            # scorer: nhận predictions JSON / run folder → scores + debug.json
+    score_retrieval.py     # F2 macro (50% competition score)
+    score_answer.py        # answer accuracy với tolerance (25%)
+    score_execution.py     # chạy pandas_query qua exec() và so với gold (25%)
+
+runs/                      # output của pipeline.runner (gitignored)
+  <timestamp>_<mode>_<questions>/
+    predictions.json       # raw agent output
+    meta.json              # run config (questions, catalog, mode, ...)
+    scores.json            # numeric scores (sau khi chạy eval)
+    debug.json             # per-question merged view: pred vs gold
+    report.txt             # text report
   schemas/                 # RetrievedTable + ParsedQuery dataclasses
   config.py                # pydantic settings
 
@@ -137,7 +149,14 @@ Mở `http://localhost:8000` → upload CSV → hỏi bằng tiếng Việt.
 
 ---
 
-## Batch runner (pipeline)
+## Batch runner + Eval
+
+### Luồng chuẩn
+
+```
+pipeline.runner  →  runs/<timestamp>/predictions.json + meta.json
+eval.run_eval    →  runs/<timestamp>/scores.json + debug.json + report.txt
+```
 
 ### Competition mode (BCTC)
 
@@ -147,13 +166,17 @@ uv run python -m rag.catalog.bctc \
   --data-dir mock_data/data \
   --output   mock_data/catalog.json
 
-# Bước 2: Chạy pipeline
+# Bước 2: Chạy pipeline → tự tạo run folder
 uv run python -m pipeline.runner \
   --questions      mock_data/questions_all.json \
   --catalog        mock_data/catalog.json \
   --data-dir       mock_data \
-  --output         predictions.json \
   --retriever-mode competition
+
+# Bước 3: Chấm điểm (truyền vào folder vừa tạo)
+uv run python -m eval.run_eval \
+  --predictions  runs/2026-07-23_143022_bctc_questions_all/ \
+  --ground-truth mock_data/answers_all.json
 ```
 
 ### General mode (CSV bất kỳ)
@@ -169,16 +192,35 @@ uv run python -m pipeline.runner \
   --questions      mock_data/questions_all.json \
   --catalog        mock_data/general_catalog.json \
   --data-dir       mock_data \
-  --output         predictions_general.json \
   --retriever-mode general
+
+# Bước 3: Chấm điểm
+uv run python -m eval.run_eval \
+  --predictions  runs/<timestamp>_general_questions_all/ \
+  --ground-truth mock_data/answers_all.json
 ```
 
-### Chấm điểm
+### Output mỗi run
+
+| File | Nội dung |
+|---|---|
+| `predictions.json` | Raw agent output: `id`, `question`, `relevant_docs`, `pandas_query`, `answer` |
+| `meta.json` | Config của run: questions, catalog, mode, timestamp |
+| `scores.json` | `weighted_score`, `retrieval_f2_macro`, `answer_accuracy`, `execution_accuracy` |
+| `debug.json` | Per-question: `pred_answer` vs `gold_answer`, `exec_result`, `exec_error`, `retrieval_f2`, `pred_docs` vs `gold_docs` |
+| `report.txt` | Text report in-terminal |
+
+### Tùy chọn khác
 
 ```bash
-uv run python -m eval.run_eval \
-  --predictions  predictions.json \
-  --ground-truth mock_data/answers_all.json
+# Chỉ score một file predictions.json có sẵn (không ghi vào folder)
+uv run python -m eval.run_eval --predictions predictions.json
+
+# Self-check: dùng ground truth làm predictions (kỳ vọng score = 1.0)
+uv run python -m eval.run_eval
+
+# Override output path (legacy — lưu trực tiếp ra file thay vì folder)
+uv run python -m pipeline.runner --questions ... --catalog ... --output predictions.json
 ```
 
 ---
@@ -244,7 +286,7 @@ uv run pytest tests/live/test_endpoints_live.py -q
 | `GOOGLE_API_KEY` | *(bắt buộc)* | Google AI Studio key |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Model dùng cho LLM calls |
 | `EMBEDDING_MODEL` | `bkai-foundation-models/vietnamese-bi-encoder` | Local bi-encoder (768-dim) |
-| `EMBEDDING_DEVICE` | `cuda` | `cuda` / `cpu` |
+| `EMBEDDING_DEVICE` | `cpu` | `cuda` / `cpu` |
 | `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb` | Postgres + pgvector |
 | `SCHEMA_MODE` | `general` | `general` / `bctc` |
 | `EXECUTION_BACKEND` | `local` | `local` / `docker` |

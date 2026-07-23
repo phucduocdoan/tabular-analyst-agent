@@ -1,4 +1,19 @@
-"""Batch Runner: questions → retrieve → TabularAgent → predictions.json"""
+"""Batch Runner: questions → retrieve → TabularAgent → run folder.
+
+Usage:
+    # Auto-create run folder under runs/:
+    python -m pipeline.runner \\
+        --questions mock_data/questions.json \\
+        --catalog mock_data/catalog.json
+
+    # Explicit output file (legacy):
+    python -m pipeline.runner --questions ... --catalog ... --output predictions.json
+
+Run folder layout:
+    runs/<timestamp>_<mode>_<questions_stem>/
+        predictions.json
+        meta.json
+"""
 from __future__ import annotations
 
 import argparse
@@ -6,10 +21,21 @@ import asyncio
 import json
 import os
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from agents.tabular_agent.agent import TabularAgent
 from rag.retriever.hybrid import load_hybrid_retriever
+
+RUNS_DIR = Path("runs")
+
+
+def _make_run_dir(schema_mode: str, questions_path: str) -> Path:
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    stem = Path(questions_path).stem
+    run_dir = RUNS_DIR / f"{timestamp}_{schema_mode}_{stem}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
 
 
 async def run_batch(
@@ -67,23 +93,46 @@ async def run_batch(
             }
 
     await asyncio.gather(*[process(i, item) for i, item in enumerate(questions)])
-
     result_list = [p for p in predictions if p is not None]
-    if output_path:
+
+    # Determine where to save
+    if output_path and output_path.endswith(".json"):
+        # Legacy: direct file output
         Path(output_path).write_text(
             json.dumps(result_list, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         print(f"Saved {len(result_list)} predictions → {output_path}")
+    else:
+        # Run folder (auto-named or explicit directory)
+        run_dir = Path(output_path) if output_path else _make_run_dir(schema_mode, questions_path)
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        pred_file = run_dir / "predictions.json"
+        pred_file.write_text(json.dumps(result_list, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        meta = {
+            "timestamp": datetime.now().isoformat(),
+            "schema_mode": schema_mode,
+            "retriever_mode": retriever_mode,
+            "concurrency": concurrency,
+            "questions": questions_path,
+            "catalog": catalog_path,
+            "data_dir": data_dir,
+        }
+        (run_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Saved {len(result_list)} predictions → {run_dir}/")
+        print(f"Score with: python -m eval.run_eval --predictions {run_dir}/")
 
     return result_list
 
 
 def _cli() -> None:
-    parser = argparse.ArgumentParser(description="Batch runner: questions → predictions.json")
+    parser = argparse.ArgumentParser(description="Batch runner: questions → predictions")
     parser.add_argument("--questions", required=True)
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--data-dir", default="mock_data")
-    parser.add_argument("--output", default="predictions.json")
+    parser.add_argument("--output", default=None,
+                        help="Output file (.json) or run folder (default: auto runs/<timestamp>/)")
     parser.add_argument("--concurrency", type=int, default=5)
     parser.add_argument("--schema-mode", choices=["general", "bctc"], default="general")
     parser.add_argument("--retriever-mode", choices=["competition", "general"], default="competition")
