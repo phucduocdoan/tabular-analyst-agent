@@ -8,23 +8,22 @@ Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat stream
 
 ## Tổng quan luồng
 
-```
-                    ┌────────────────────────────┐
-                    │  Upload CSV / XLSX         │
-                    │  → profile + LLM describe  │
-                    │  → embed + upsert pgvector │
-                    └─────────────┬──────────────┘
-                                  │
-Câu hỏi ──► intent ──► rewrite ──►│──► retrieval (multi-query + HyDE + RRF)
-                                  │
-                                  ▼
-                               agent ⇄ tools (quick_solve / profile_file / execute_python)
-                                  │
-                                  ▼
-                             self_correct nếu code lỗi
-                                  │
-                                  ▼
-                              answer (float)
+```mermaid
+flowchart LR
+    UP["Upload CSV / XLSX"] --> PROF["profile + LLM describe"] --> INDEX["embed + upsert pgvector"] --> RETRIEVE
+    Q["Câu hỏi"] --> INTENT["intent"] --> REWRITE["rewrite"] --> RETRIEVE["retrieval<br/>(multi-query + HyDE + RRF)"]
+
+    subgraph GRAPH["LangGraph agent"]
+        direction TB
+        AGENT["agent"]
+        TOOLS["tools<br/>quick_solve / profile_file / execute_python"]
+        SELF["self_correct<br/>nếu code lỗi"]
+        AGENT <-->|tool calls| TOOLS
+        TOOLS -->|error| SELF --> AGENT
+    end
+
+    RETRIEVE --> AGENT
+    AGENT --> ANSWER["answer (float)"]
 ```
 
 ### Hai schema mode
