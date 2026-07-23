@@ -1,25 +1,46 @@
 from __future__ import annotations
 
-import json
+import asyncio
+import logging
 import shutil
-import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import SystemMessage
-from langgraph.graph import END, StateGraph
+logger = logging.getLogger(__name__)
+
 from langgraph.prebuilt import ToolNode
 
 from agents.base.agent import BaseAgent
+from agents.tabular_agent.graph import build_graph
+from agents.tabular_agent.node import make_retrieval_node
 from agents.tabular_agent.prompt import get_prompt
 from agents.tabular_agent.state import TabularState
 from agents.tabular_agent.tools import make_tools
+from config import settings
 from llm.factory import get_chat_model
 from schemas.retrieval import RetrievedTable
-from tools.sandbox import session_dir
+from tools.sandbox import session_dir, stage_workspace_file
 
 _PROFILER_SRC = Path(__file__).parent.parent.parent / "tools" / "profiler.py"
+
+
+async def _noop_retrieve(_queries, _hyde_text, _top_k):
+    return []
+
+
+def _fresh_turn_state() -> dict[str, Any]:
+    return {
+        "attempt": 0,
+        "last_result": None,
+        "last_code": None,
+        "last_error": None,
+        "tool_guard_count": 0,
+        "rewritten_query": "",
+        "hypothetical_answer": "",
+        "multi_queries": [],
+        "retrieved_files": [],
+    }
 
 
 class TabularAgent(BaseAgent):
@@ -27,37 +48,38 @@ class TabularAgent(BaseAgent):
     def __init__(
         self,
         session_id: str,
-        schema_mode: str = "bctc",
+        schema_mode: str | None = None,
         checkpointer=None,
+        retrieve_fn=None,
     ) -> None:
         self._session_id = session_id
-        self._schema_mode = schema_mode
-        self._system_prompt = get_prompt(schema_mode)
+        self._schema_mode = schema_mode or settings.schema_mode
+        self._retrieve_fn = retrieve_fn
+        self._system_prompt = get_prompt(self._schema_mode)
         self._profile_cache: dict[str, str] = {}
 
         model = get_chat_model()
-        tools = make_tools(session_id, self._profile_cache)
+        tools = make_tools(
+            session_id,
+            self._profile_cache,
+            retrieve_fn=retrieve_fn,
+            schema_mode=self._schema_mode,
+        )
         super().__init__(model=model, tools=tools, checkpointer=checkpointer)
 
     def _build_graph(self):
+        retrieve_fn = self._retrieve_fn or _noop_retrieve
         model_with_tools = self._model.bind_tools(self._tools)
         tool_node = ToolNode(self._tools)
-
-        def call_model(state: TabularState) -> dict:
-            messages = [SystemMessage(content=self._system_prompt)] + state["messages"]
-            response = model_with_tools.invoke(messages)
-            return {"messages": [response]}
-
-        def should_continue(state: TabularState) -> str:
-            return "tools" if state["messages"][-1].tool_calls else END
-
-        g = StateGraph(TabularState)
-        g.add_node("agent", call_model)
-        g.add_node("tools", tool_node)
-        g.set_entry_point("agent")
-        g.add_conditional_edges("agent", should_continue)
-        g.add_edge("tools", "agent")
-        return g.compile(checkpointer=self._checkpointer)
+        retrieval_node = make_retrieval_node(retrieve_fn)
+        return build_graph(
+            model=self._model,
+            model_with_tools=model_with_tools,
+            tool_node=tool_node,
+            system_prompt=self._system_prompt,
+            retrieval_node=retrieval_node,
+            checkpointer=self._checkpointer,
+        )
 
     async def run(
         self,
@@ -67,49 +89,47 @@ class TabularAgent(BaseAgent):
         **kwargs,
     ) -> tuple[float | None, str | None]:
         """Pipeline use: run on one question, return (result_float, last_code)."""
+        debug = bool(kwargs.get("debug", False))
         workspace = session_dir(self._session_id)
         data_subdir = workspace / "data"
         data_subdir.mkdir(exist_ok=True)
         for t in tables:
             src = Path(data_dir) / t.csv_path
             dst = workspace / t.csv_path
-            dst.parent.mkdir(parents=True, exist_ok=True)
             if src.exists():
-                shutil.copy(src, dst)
-        shutil.copy(_PROFILER_SRC, workspace / "_profiler.py")
+                stage_workspace_file(src, dst)
+        stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
 
         file_list = "\n".join(f"- {t.csv_path}" for t in tables)
         inputs: TabularState = {
-            "messages": [{"role": "user", "content": f"Files CSV:\n{file_list}\n\nCâu hỏi: {question}"}],
-            "attempt": 0,
-            "last_result": None,
-            "last_code": None,
+            "messages": [{
+                "role": "user",
+                "content": f"Files CSV:\n{file_list}\n\nCâu hỏi: {question}",
+            }],
+            **_fresh_turn_state(),
+            "retrieved_files": [t.model_dump() for t in tables],
         }
-        config = {"recursion_limit": 50}
-
-        last_result: float | None = None
-        last_code: str | None = None
-        pending_code: str | None = None
+        config = {
+            "configurable": {"thread_id": self._session_id},
+            "recursion_limit": settings.graph_recursion_limit,
+        }
 
         try:
-            async for event in self._graph.astream_events(inputs, config, version="v2"):
-                if event["event"] == "on_tool_start" and event.get("name") == "execute_python":
-                    inp = event["data"].get("input") or {}
-                    pending_code = inp.get("code") if isinstance(inp, dict) else None
-                elif event["event"] == "on_tool_end" and event.get("name") == "execute_python":
-                    raw = event["data"].get("output") or ""
-                    output = raw.content if hasattr(raw, "content") else str(raw)
-                    try:
-                        payload = json.loads(output)
-                        stdout = payload.get("stdout", "").strip()
-                        last_result = float(stdout)
-                        last_code = pending_code
-                    except (ValueError, KeyError, json.JSONDecodeError):
-                        pass
+            final_state = await asyncio.wait_for(
+                self._graph.ainvoke(inputs, config),
+                timeout=settings.agent_run_timeout_seconds,
+            )
+            if final_state.get("last_error"):
+                logger.warning(
+                    "graph_error question=%r error=%r",
+                    question, final_state.get("last_error"),
+                )
+            return final_state.get("last_result"), final_state.get("last_code")
+        except asyncio.TimeoutError:
+            logger.warning("timeout question=%r", question)
+            return None, None
         finally:
             shutil.rmtree(workspace, ignore_errors=True)
-
-        return last_result, last_code
 
     async def stream(
         self,
@@ -118,40 +138,73 @@ class TabularAgent(BaseAgent):
         **kwargs,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Chat use: stream token events for a user message."""
+        workspace = session_dir(self._session_id)
+        profiler_dst = workspace / "_profiler.py"
+        if not profiler_dst.exists() and _PROFILER_SRC.exists():
+            stage_workspace_file(_PROFILER_SRC, profiler_dst)
+
         config = {
             "configurable": {"thread_id": thread_id or self._session_id},
-            "recursion_limit": 50,
+            "recursion_limit": settings.graph_recursion_limit,
         }
         inputs: TabularState = {
             "messages": [{"role": "user", "content": message}],
-            "attempt": 0,
-            "last_result": None,
-            "last_code": None,
+            **_fresh_turn_state(),
         }
-        async for event in self._graph.astream_events(inputs, config, version="v2"):
-            kind = event["event"]
-            if kind == "on_chat_model_stream":
-                chunk = event["data"]["chunk"]
-                content = chunk.content
-                if isinstance(content, str) and content:
-                    yield {"event": "token", "text": content}
-                elif isinstance(content, list):
-                    for block in content:
-                        if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
-                            yield {"event": "token", "text": block["text"]}
-            elif kind == "on_tool_start":
-                yield {
-                    "event": "tool_start",
-                    "name": event.get("name"),
-                    "id": event.get("run_id"),
-                    "input": event["data"].get("input"),
-                }
-            elif kind == "on_tool_end":
-                output = event["data"].get("output")
-                yield {
-                    "event": "tool_result",
-                    "name": event.get("name"),
-                    "id": event.get("run_id"),
-                    "content": str(output) if output is not None else "",
-                }
+
+        timeout = settings.agent_stream_timeout_seconds
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout
+        events = self._graph.astream_events(inputs, config, version="v2")
+        try:
+            while True:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    yield {"event": "error", "reason": "timeout",
+                           "detail": f"stream exceeded {timeout}s"}
+                    return
+                try:
+                    event = await asyncio.wait_for(events.__anext__(), timeout=remaining)
+                except StopAsyncIteration:
+                    break
+                except asyncio.TimeoutError:
+                    yield {"event": "error", "reason": "timeout",
+                           "detail": f"stream exceeded {timeout}s"}
+                    return
+
+                kind = event["event"]
+                source = (event.get("metadata") or {}).get("langgraph_node")
+                if kind == "on_chat_model_stream":
+                    if source != "agent":
+                        continue
+                    chunk = event["data"]["chunk"]
+                    content = chunk.content
+                    if isinstance(content, str) and content:
+                        yield {"event": "token", "text": content, "source": source}
+                    elif isinstance(content, list):
+                        for block in content:
+                            if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
+                                yield {"event": "token", "text": block["text"], "source": source}
+                elif kind == "on_tool_start":
+                    yield {
+                        "event": "tool_start",
+                        "name": event.get("name"),
+                        "id": event.get("run_id"),
+                        "source": source,
+                        "input": event["data"].get("input"),
+                    }
+                elif kind == "on_tool_end":
+                    output = event["data"].get("output")
+                    content = output.content if hasattr(output, "content") else str(output)
+                    yield {
+                        "event": "tool_result",
+                        "name": event.get("name"),
+                        "id": event.get("run_id"),
+                        "source": source,
+                        "content": content if output is not None else "",
+                        "raw": str(output) if output is not None else "",
+                    }
+        finally:
+            await events.aclose()
+
         yield {"event": "done"}
