@@ -118,7 +118,11 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
             async for event in agent.stream(message, thread_id=thread_id):
                 kind = event["event"]
 
-                if kind == "token":
+                if kind == "node_start":
+                    node = event.get("node", "")
+                    print(f"  [{node}…]", flush=True)
+
+                elif kind == "token":
                     source = event.get("source") or "model"
                     if source != current_source:
                         if current_source is not None:
