@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import re
 import warnings
@@ -21,9 +22,43 @@ class WorkbookProfiler:
         return json.dumps(result, ensure_ascii=False, default=str)
 
     def _profile_csv(self, path: str) -> dict:
-        df_raw = pd.read_csv(path, header=None, dtype=str)
+        encoding = self._sniff_encoding(path)
+        sep = self._sniff_delimiter(path, encoding)
+        df_raw = pd.read_csv(
+            path, header=None, dtype=str, encoding=encoding, sep=sep, engine="python"
+        )
         sheet = self._profile_sheet(df_raw, "csv")
         return {"filename": Path(path).name, "file_type": "csv", "sheets": [sheet]}
+
+    @staticmethod
+    def _sniff_encoding(path: str) -> str:
+        with open(path, "rb") as f:
+            head = f.read(64 * 1024)
+        if head.startswith(b"\xef\xbb\xbf"):
+            return "utf-8-sig"
+        try:
+            head.decode("utf-8")
+            return "utf-8"
+        except UnicodeDecodeError:
+            pass
+        try:
+            from charset_normalizer import from_bytes
+            best = from_bytes(head).best()
+            if best and best.encoding:
+                return best.encoding
+        except Exception:
+            pass
+        return "cp1252"
+
+    @staticmethod
+    def _sniff_delimiter(path: str, encoding: str) -> str:
+        try:
+            with open(path, "r", encoding=encoding, errors="replace") as f:
+                sample = f.read(16 * 1024)
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+            return dialect.delimiter
+        except Exception:
+            return ","
 
     def _profile_xlsx(self, path: str) -> dict:
         try:
@@ -86,7 +121,8 @@ class WorkbookProfiler:
         else:
             header_vals = df_raw.iloc[header_row].tolist()
             df = df_raw.iloc[header_row + 1:].copy()
-            df.columns = [str(v) if pd.notna(v) else f"col_{i}" for i, v in enumerate(header_vals)]
+            raw_names = [str(v) if pd.notna(v) else f"col_{i}" for i, v in enumerate(header_vals)]
+            df.columns = self._dedupe_names(raw_names)
             df = df.reset_index(drop=True)
             subtotal_rows = self._detect_subtotal_rows(df)
             if subtotal_rows:
@@ -123,6 +159,19 @@ class WorkbookProfiler:
         if search_hint:
             result["search_hint"] = search_hint
         return result
+
+    @staticmethod
+    def _dedupe_names(names: list[str]) -> list[str]:
+        seen: dict[str, int] = {}
+        out: list[str] = []
+        for n in names:
+            if n in seen:
+                seen[n] += 1
+                out.append(f"{n}.{seen[n]}")
+            else:
+                seen[n] = 0
+                out.append(n)
+        return out
 
     def _detect_header_row(self, df_raw: pd.DataFrame, ws=None) -> int:
         max_rows = min(10, len(df_raw))
@@ -220,6 +269,14 @@ class WorkbookProfiler:
             base["dtype"] = "empty"
             return base
 
+        stripped = non_null.astype(str).str.strip()
+        leading_zero_ratio = stripped.str.match(r"^0\d+$").mean()
+        if leading_zero_ratio > 0.5:
+            base["dtype"] = "string"
+            base["unique_count"] = int(non_null.nunique())
+            base["examples"] = [str(e) for e in non_null.unique()[:20].tolist()]
+            return base
+
         numeric = pd.to_numeric(non_null.str.replace(",", "").str.replace(".", ""), errors="coerce")
         numeric_ratio = numeric.notna().mean()
         if numeric_ratio > 0.7:
@@ -246,6 +303,6 @@ class WorkbookProfiler:
 
         base["dtype"] = "string"
         base["unique_count"] = int(non_null.nunique())
-        examples = non_null.dropna().unique()[:3].tolist()
+        examples = non_null.dropna().unique()[:20].tolist()
         base["examples"] = [str(e) for e in examples]
         return base

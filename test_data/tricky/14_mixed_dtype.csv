@@ -1,0 +1,11 @@
+mã_hàng,tên_hàng,số_lượng,đơn_giá,ghi_chú
+HH001,Gạo ST25,100,25000,
+HH002,Cà phê,N/A,85000,Hết hàng
+HH003,Nước mắm,50,45000,
+HH004,Đường,N/A,N/A,Ngừng kinh doanh
+HH005,Muối,200,8000,
+HH006,Bánh mì,TBD,12000,Chờ xác nhận
+HH007,Trà xanh,75,35000,
+HH008,Cà phê đặc biệt,,120000,Mới nhập
+HH009,Bún khô,N/A,18000,
+HH010,Mì gói,500,5000,

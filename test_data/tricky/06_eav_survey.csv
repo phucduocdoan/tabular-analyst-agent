@@ -1,0 +1,17 @@
+field,value
+survey_id,KS2024-001
+respondent_name,Nguyễn Thị Lan
+age,28
+province,Hà Nội
+income_bracket,10-20 triệu
+satisfied_product,Có
+nps_score,8
+comment,Sản phẩm tốt nhưng giá hơi cao
+survey_id,KS2024-002
+respondent_name,Trần Văn Minh
+age,35
+province,TP.HCM
+income_bracket,20-30 triệu
+satisfied_product,Không
+nps_score,4
+comment,Dịch vụ chậm cần cải thiện
