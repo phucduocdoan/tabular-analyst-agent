@@ -4,6 +4,10 @@ import json
 
 from langchain_core.tools import tool
 
+from agents.tabular_agent.tools.execute_guard import (
+    profile_required_error,
+    validate_profiled_table_reads,
+)
 from agents.tabular_agent.tools.profile import profile_file_core
 from agents.tabular_agent.tools.quick_solve import quick_solve_question
 from agents.tabular_agent.tools.search import search_tables_core
@@ -22,6 +26,14 @@ def make_tools(
     @tool
     async def execute_python(code: str) -> str:
         """Execute Python for tabular analysis. Assign final answer to `result` and print it."""
+        profile_error = validate_profiled_table_reads(
+            code,
+            session_id=session_id,
+            profile_cache=profile_cache,
+            schema_mode=schema_mode,
+        )
+        if profile_error:
+            return profile_required_error(profile_error)
         return await execute_python_code(session_id, code)
 
     @tool

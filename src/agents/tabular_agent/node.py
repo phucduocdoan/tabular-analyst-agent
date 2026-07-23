@@ -22,6 +22,7 @@ from agents.tabular_agent.prompt import (
     SELF_CORRECT_PROMPT,
 )
 from agents.tabular_agent.state import TabularState
+from agents.tabular_agent.tools.profile import format_profile_summaries
 from config import settings
 
 
@@ -135,7 +136,12 @@ def _parse_search_results(content: str) -> list[dict] | None:
     return results
 
 
-def make_agent_node(model, model_with_tools, system_prompt: str) -> Callable:
+def make_agent_node(
+    model,
+    model_with_tools,
+    system_prompt: str,
+    profile_cache: dict[str, str] | None = None,
+) -> Callable:
     """ReAct agent node. Uses plain model for chitchat, tool-bound model for analysis."""
     def agent_node(state: TabularState) -> dict:
         intent = state.get("intent", "analysis")
@@ -156,9 +162,19 @@ def make_agent_node(model, model_with_tools, system_prompt: str) -> Callable:
 
         if rewritten:
             system += f"\n\nQuery tối ưu cho tìm kiếm: {rewritten}"
+        profile_filenames: set[str] | None = None
         if retrieved := state.get("retrieved_files"):
             hints = "\n".join(f"- {r['csv_path']} (score: {r.get('score', '')})" for r in retrieved)
             system += f"\n\nFiles phù hợp với câu hỏi:\n{hints}"
+            profile_filenames = {
+                str(r.get("csv_path"))
+                for r in retrieved
+                if isinstance(r, dict) and r.get("csv_path")
+            }
+        if profile_cache:
+            profile_block = format_profile_summaries(profile_cache, profile_filenames)
+            if profile_block:
+                system += "\n\n" + profile_block
 
         messages = [SystemMessage(content=system)] + prompt_messages
         response = model_with_tools.invoke(messages)

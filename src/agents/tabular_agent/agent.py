@@ -79,6 +79,7 @@ class TabularAgent(BaseAgent):
             system_prompt=self._system_prompt,
             retrieval_node=retrieval_node,
             checkpointer=self._checkpointer,
+            profile_cache=self._profile_cache,
         )
 
     async def run(

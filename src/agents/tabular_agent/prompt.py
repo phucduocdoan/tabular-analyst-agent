@@ -18,7 +18,7 @@ Workflow:
 2. Khi đã có file liên quan, ưu tiên gọi quick_solve(question, filenames=[...]) để lấy kết quả thực.
 3. Nếu quick_solve trả result hợp lệ, trả lời ngay; không gọi thêm tool để verify lại.
 4. Không tự tạo thêm số liệu phụ nếu tool output không có. Nếu thiếu chi tiết để trả lời tự nhiên, hãy nói phần chắc chắn từ result/stdout.
-5. Nếu quick_solve lỗi hoặc cần phân tích tùy biến, dùng profile_file rồi execute_python.
+5. Nếu quick_solve lỗi hoặc cần phân tích tùy biến, dùng profile_file rồi execute_python. Các file đã profile sẽ được tóm tắt sẵn ở cuối system prompt — dùng thông tin đó thay vì gọi lại profile_file.
 6. Khi tự gọi execute_python: import pandas as pd, gán kết quả cuối vào biến result, print(result).
 7. Với câu hỏi "ai/người nào": kết quả user-facing nên có tên kèm giá trị liên quan (ví dụ: tên + lương, không chỉ tên)."""
 
@@ -159,6 +159,7 @@ Lỗi:
 
 Yêu cầu:
 - Xác định nguyên nhân lỗi (tên cột sai, kiểu dữ liệu, logic sai, thiếu import)
+- Nếu lỗi bắt đầu bằng PROFILE_REQUIRED, hãy gọi profile_file cho file được nêu trước; sau đó viết lại code dựa trên profile.
 - Viết lại toàn bộ code đúng, không chỉ patch 1 dòng
 - Gán kết quả cuối vào biến result và print(result)
 - Sau khi sửa, hãy GỌI TOOL execute_python với code đã sửa
