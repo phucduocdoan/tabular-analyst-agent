@@ -56,6 +56,7 @@ def build_graph(
     retrieval_node,
     checkpointer=None,
     max_attempts: int | None = None,
+    profile_cache: dict[str, str] | None = None,
 ):
     """
     Flow:
@@ -68,7 +69,7 @@ def build_graph(
     g.add_node("intent",       make_intent_node(model))
     g.add_node("rewrite",      make_rewrite_node(model))
     g.add_node("retrieval",    retrieval_node)
-    g.add_node("agent",        make_agent_node(model, model_with_tools, system_prompt))
+    g.add_node("agent",        make_agent_node(model, model_with_tools, system_prompt, profile_cache))
     g.add_node("tools",        make_tools_node(tool_node))
     g.add_node("self_correct", make_self_correct_node(model))
     g.add_node("force_tool",   make_force_tool_node())
