@@ -8,8 +8,8 @@ import argparse
 import json
 from pathlib import Path
 
-from llm.factory import get_chat_model
-from modules.rag.catalog.prompt import DESCRIBE
+from llm.factory import get_catalog_llm
+from rag.catalog.prompt import DESCRIBE
 from tools.profiler import WorkbookProfiler
 
 _GLOB_PATTERNS = ("*.csv", "*.xlsx", "*.xls")
@@ -63,7 +63,7 @@ def _llm_describe(compact: str, model) -> tuple[str, list[str]]:
 class GeneralCatalogBuilder:
     def __init__(self) -> None:
         self._profiler = WorkbookProfiler()
-        self._model = get_chat_model(temperature=0)
+        self._model = get_catalog_llm()
 
     def build(self, data_dir: str, cache_path: str | None = None) -> list[dict]:
         existing: dict[str, dict] = {}

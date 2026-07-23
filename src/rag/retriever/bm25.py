@@ -33,6 +33,35 @@ def _catalog_text(entry: dict) -> str:
     return " ".join(p for p in parts if p)
 
 
+def _allowed_report_types(query: ParsedQuery) -> set[str]:
+    qt = set(query.report_types)
+    if not qt or qt >= _ALL_QUERY_RT:
+        return set()
+    return {_QUERY_RT_TO_CATALOG[rt] for rt in qt if rt in _QUERY_RT_TO_CATALOG}
+
+
+def _mentions_previous_period(query: ParsedQuery) -> bool:
+    text = " ".join(query.metric_keywords + query.report_types).lower()
+    return any(token in text for token in ("nam_truoc", "năm trước", "kỳ trước", "ky truoc"))
+
+
+def metadata_boost(entry: dict, query: ParsedQuery) -> float:
+    boost = 0.0
+
+    allowed = _allowed_report_types(query)
+    if allowed and entry.get("report_type", "") in allowed:
+        boost += 0.03
+
+    year = entry.get("year")
+    if query.years and isinstance(year, int):
+        if year in query.years:
+            boost += 0.04
+        if _mentions_previous_period(query) and (year - 1) in query.years:
+            boost += 0.035
+
+    return boost
+
+
 class BM25Retriever:
     def __init__(self, catalog: list[dict]) -> None:
         self._catalog = catalog
@@ -47,7 +76,7 @@ class BM25Retriever:
             candidates = list(range(len(self._catalog)))
             bm25 = self._bm25_full
         else:
-            candidates = self._rt_filter(filtered, query)
+            candidates = filtered
             corpus = [_tokenize(_catalog_text(self._catalog[i])) for i in candidates]
             bm25 = BM25Okapi(corpus) if corpus else None
 
@@ -56,9 +85,11 @@ class BM25Retriever:
 
         query_tokens = _tokenize(" ".join(query.metric_keywords or query.report_types))
         raw_scores = bm25.get_scores(query_tokens)
-        scored: list[tuple[int, float]] = [
-            (candidates[i], float(raw_scores[i])) for i in range(len(candidates))
-        ]
+        scored: list[tuple[int, float]] = []
+        for i in range(len(candidates)):
+            idx = candidates[i]
+            score = float(raw_scores[i]) + metadata_boost(self._catalog[idx], query)
+            scored.append((idx, score))
         scored.sort(key=lambda x: x[1], reverse=True)
 
         if query.is_derived and not use_full:
@@ -75,7 +106,7 @@ class BM25Retriever:
         ]
 
     def _hard_filter(self, query: ParsedQuery) -> list[int]:
-        if not query.companies and not query.years:
+        if not query.companies:
             return []
         result = []
         for i, entry in enumerate(self._catalog):
@@ -83,18 +114,12 @@ class BM25Retriever:
                 not query.companies
                 or entry.get("company", "").upper() in [c.upper() for c in query.companies]
             )
-            year_ok = not query.years or entry.get("year") in query.years
-            if company_ok and year_ok:
+            if company_ok:
                 result.append(i)
         return result
 
     def _rt_filter(self, indices: list[int], query: ParsedQuery) -> list[int]:
-        qt = set(query.report_types)
-        if not qt or qt >= _ALL_QUERY_RT:
-            return indices
-        allowed = {_QUERY_RT_TO_CATALOG[rt] for rt in qt if rt in _QUERY_RT_TO_CATALOG}
-        filtered = [i for i in indices if self._catalog[i].get("report_type", "") in allowed]
-        return filtered if filtered else indices
+        return indices
 
     def _force_derived_types(
         self, scored: list[tuple[int, float]], query: ParsedQuery
