@@ -149,7 +149,7 @@ cython_debug/
 Thumbs.db
 
 # Project specific
-checkpoints.db
+checkpoints.db*
 *.db
 *.sqlite3
 workspaces/
