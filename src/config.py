@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     vllm_base_url: str = "http://localhost:8989/v1"
     vllm_model: str = "Qwen/Qwen2.5-7B-Instruct"
     embedding_model: str = "bkai-foundation-models/vietnamese-bi-encoder"
-    embedding_device: str = "cuda"
+    embedding_device: str = "cpu"
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb"
 
