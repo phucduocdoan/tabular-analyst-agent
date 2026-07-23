@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import re
 import warnings
@@ -21,9 +22,43 @@ class WorkbookProfiler:
         return json.dumps(result, ensure_ascii=False, default=str)
 
     def _profile_csv(self, path: str) -> dict:
-        df_raw = pd.read_csv(path, header=None, dtype=str)
+        encoding = self._sniff_encoding(path)
+        sep = self._sniff_delimiter(path, encoding)
+        df_raw = pd.read_csv(
+            path, header=None, dtype=str, encoding=encoding, sep=sep, engine="python"
+        )
         sheet = self._profile_sheet(df_raw, "csv")
         return {"filename": Path(path).name, "file_type": "csv", "sheets": [sheet]}
+
+    @staticmethod
+    def _sniff_encoding(path: str) -> str:
+        with open(path, "rb") as f:
+            head = f.read(64 * 1024)
+        if head.startswith(b"\xef\xbb\xbf"):
+            return "utf-8-sig"
+        try:
+            head.decode("utf-8")
+            return "utf-8"
+        except UnicodeDecodeError:
+            pass
+        try:
+            from charset_normalizer import from_bytes
+            best = from_bytes(head).best()
+            if best and best.encoding:
+                return best.encoding
+        except Exception:
+            pass
+        return "cp1252"
+
+    @staticmethod
+    def _sniff_delimiter(path: str, encoding: str) -> str:
+        try:
+            with open(path, "r", encoding=encoding, errors="replace") as f:
+                sample = f.read(16 * 1024)
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+            return dialect.delimiter
+        except Exception:
+            return ","
 
     def _profile_xlsx(self, path: str) -> dict:
         try:
@@ -62,13 +97,11 @@ class WorkbookProfiler:
         fmt = self._detect_format(df_raw)
         header_row = self._detect_header_row(df_raw, ws)
 
-        # Re-read with correct header for normal/multi-table
         if fmt == "eav":
             df = df_raw.copy()
             col_names = [str(i) for i in range(df.shape[1])]
             df.columns = col_names
 
-            # Detect which column is the field-name column: lowest nunique among non-mostly-null cols
             field_col, value_col = self._detect_eav_cols(df)
 
             subtotal_rows: list[int] = []
@@ -86,10 +119,10 @@ class WorkbookProfiler:
                 f"print(results[{value_col}].tolist())"
             )
         else:
-            # Build df with detected header
             header_vals = df_raw.iloc[header_row].tolist()
-            df = df_raw.iloc[header_row + 1 :].copy()
-            df.columns = [str(v) if pd.notna(v) else f"col_{i}" for i, v in enumerate(header_vals)]
+            df = df_raw.iloc[header_row + 1:].copy()
+            raw_names = [str(v) if pd.notna(v) else f"col_{i}" for i, v in enumerate(header_vals)]
+            df.columns = self._dedupe_names(raw_names)
             df = df.reset_index(drop=True)
             subtotal_rows = self._detect_subtotal_rows(df)
             if subtotal_rows:
@@ -98,22 +131,17 @@ class WorkbookProfiler:
                 )
             search_hint = ""
 
-        # Column profiling (skip EAV structural cols)
         columns = []
         null_warn_count = 0
-        profile_cols = list(df.columns)
-        for col in profile_cols[:50]:  # cap at 50 cols to stay within token budget
+        for col in list(df.columns)[:50]:
             col_info = self._profile_column(df[col], str(col))
             columns.append(col_info)
             if col_info.get("null_pct", 0) > 0.9 and null_warn_count < 3:
                 warnings.append(f"Column '{col}' is {int(col_info['null_pct']*100)}% null")
                 null_warn_count += 1
-        if null_warn_count == 3 and any(c.get("null_pct", 0) > 0.9 for c in columns[null_warn_count:]):
-            warnings.append("… and more high-null columns omitted")
 
         data_rows = len(df) - len(subtotal_rows)
 
-        # Raw sample: first 6 rows of original file for agent to cross-check
         raw_rows = []
         for _, row in df_raw.head(6).iterrows():
             raw_rows.append([str(v) if pd.notna(v) else None for v in row.tolist()[:20]])
@@ -132,8 +160,20 @@ class WorkbookProfiler:
             result["search_hint"] = search_hint
         return result
 
+    @staticmethod
+    def _dedupe_names(names: list[str]) -> list[str]:
+        seen: dict[str, int] = {}
+        out: list[str] = []
+        for n in names:
+            if n in seen:
+                seen[n] += 1
+                out.append(f"{n}.{seen[n]}")
+            else:
+                seen[n] = 0
+                out.append(n)
+        return out
+
     def _detect_header_row(self, df_raw: pd.DataFrame, ws=None) -> int:
-        """Return 0-indexed row index most likely to be the header."""
         max_rows = min(10, len(df_raw))
         best_row = 0
         best_score = -1.0
@@ -143,7 +183,7 @@ class WorkbookProfiler:
             non_null = row.dropna()
             if len(non_null) == 0:
                 continue
-            # string_ratio: fraction of cells that are non-numeric strings
+
             def is_string_label(v) -> bool:
                 s = str(v).strip()
                 if not s or s.lower() in ("nan", "none", ""):
@@ -156,7 +196,6 @@ class WorkbookProfiler:
 
             str_ratio = sum(is_string_label(v) for v in non_null) / len(non_null)
 
-            # Bold bonus from openpyxl
             bold_bonus = 0.0
             if ws is not None:
                 try:
@@ -176,18 +215,15 @@ class WorkbookProfiler:
         return best_row
 
     def _detect_format(self, df_raw: pd.DataFrame) -> str:
-        """Detect normal / eav / multi-table from structural signals."""
         if df_raw.shape[1] < 2:
             return "normal"
 
         col0_nan_ratio = df_raw.iloc[:, 0].isna().mean()
         col1_nunique = df_raw.iloc[:, 1].dropna().nunique()
 
-        # EAV: col[0] mostly empty (entity ID rows), col[1] has few distinct field names
         if col0_nan_ratio > 0.3 and col1_nunique < 15:
             return "eav"
 
-        # Multi-table: at least 2 fully-empty rows act as separators
         all_nan_rows = df_raw.isna().all(axis=1).sum()
         if all_nan_rows >= 2:
             return "multi-table"
@@ -195,8 +231,6 @@ class WorkbookProfiler:
         return "normal"
 
     def _detect_eav_cols(self, df: pd.DataFrame) -> tuple[int, int]:
-        """Return (field_col_index, value_col_index) by finding the column with lowest
-        nunique among cols that are not mostly-null (null_ratio < 0.5)."""
         n_cols = min(df.shape[1], 6)
         candidates = []
         for i in range(n_cols):
@@ -208,7 +242,6 @@ class WorkbookProfiler:
             return (1, 2)
         candidates.sort()
         field_col = candidates[0][1]
-        # value_col = next non-null col after field_col, or field_col+1
         for i in range(field_col + 1, n_cols):
             if df.iloc[:, i].isna().mean() < 0.5:
                 return (field_col, i)
@@ -236,7 +269,14 @@ class WorkbookProfiler:
             base["dtype"] = "empty"
             return base
 
-        # Try numeric
+        stripped = non_null.astype(str).str.strip()
+        leading_zero_ratio = stripped.str.match(r"^0\d+$").mean()
+        if leading_zero_ratio > 0.5:
+            base["dtype"] = "string"
+            base["unique_count"] = int(non_null.nunique())
+            base["examples"] = [str(e) for e in non_null.unique()[:20].tolist()]
+            return base
+
         numeric = pd.to_numeric(non_null.str.replace(",", "").str.replace(".", ""), errors="coerce")
         numeric_ratio = numeric.notna().mean()
         if numeric_ratio > 0.7:
@@ -247,7 +287,6 @@ class WorkbookProfiler:
             base["mean"] = int(nums.mean()) if base["dtype"] == "integer" else round(float(nums.mean()), 2)
             return base
 
-        # Try datetime — require date-like pattern AND year >= 1900 to avoid false positives
         _DATE_PATTERN = re.compile(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|\d{2}/\d{2}/\d{4}")
         date_sample = non_null.head(20)
         pattern_hits = date_sample.astype(str).str.match(_DATE_PATTERN).mean()
@@ -262,9 +301,8 @@ class WorkbookProfiler:
                 base["max"] = str(all_dates.max().date()) if len(all_dates) else None
                 return base
 
-        # String
         base["dtype"] = "string"
         base["unique_count"] = int(non_null.nunique())
-        examples = non_null.dropna().unique()[:3].tolist()
+        examples = non_null.dropna().unique()[:20].tolist()
         base["examples"] = [str(e) for e in examples]
         return base

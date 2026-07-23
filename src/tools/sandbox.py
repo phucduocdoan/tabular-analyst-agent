@@ -4,12 +4,14 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
 from config import settings
 
 _SAFE_SESSION = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_RESULT_MARKER = "__AGENT_RESULT_JSON__="
 
 
 class SandboxError(RuntimeError):
@@ -27,30 +29,112 @@ def session_dir(session_id: str) -> Path:
     return path
 
 
+def stage_workspace_file(src: Path, dst: Path) -> None:
+    """Place src at dst with minimal IO while keeping Docker mounts valid."""
+    src = src.resolve()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+
+    if settings.execution_backend == "local":
+        try:
+            dst.symlink_to(src)
+            return
+        except OSError:
+            pass
+
+    try:
+        os.link(src, dst)
+        return
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def _instrument_code(code: str) -> str:
+    return f"""{code.rstrip()}
+
+try:
+    __agent_result_value = result
+except NameError:
+    __agent_has_result = False
+    __agent_result_value = None
+else:
+    __agent_has_result = True
+    try:
+        import numpy as __agent_np
+        if isinstance(__agent_result_value, __agent_np.generic):
+            __agent_result_value = __agent_result_value.item()
+    except Exception:
+        pass
+
+import json as __agent_json
+print({_RESULT_MARKER!r} + __agent_json.dumps({{
+    "has_result": __agent_has_result,
+    "result": __agent_result_value,
+    "result_type": type(__agent_result_value).__name__ if __agent_has_result else None,
+}}, ensure_ascii=False, default=str))
+"""
+
+
+def _extract_structured_result(stdout_text: str) -> tuple[str, dict]:
+    lines = stdout_text.splitlines(keepends=True)
+    result_payload = {
+        "has_result": False,
+        "result": None,
+        "result_type": None,
+    }
+
+    for i in range(len(lines) - 1, -1, -1):
+        line_body = lines[i].rstrip("\r\n")
+        if not line_body.startswith(_RESULT_MARKER):
+            continue
+        try:
+            parsed = json.loads(line_body[len(_RESULT_MARKER):])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            result_payload["has_result"] = bool(parsed.get("has_result"))
+            result_payload["result"] = parsed.get("result")
+            result_payload["result_type"] = parsed.get("result_type")
+            del lines[i]
+            break
+
+    return "".join(lines), result_payload
+
 
 def _result_payload(returncode: int, stdout: bytes, stderr: bytes) -> str:
     max_chars = settings.max_output_chars
+    stdout_text = stdout.decode("utf-8", errors="replace")
+    clean_stdout, structured = _extract_structured_result(stdout_text)
     payload = {
         "exit_code": returncode,
-        "stdout": stdout.decode("utf-8", errors="replace")[-max_chars:],
-        "stderr": stderr.decode("utf-8", errors="replace")[-max_chars // 2 :],
+        "stdout": clean_stdout[-max_chars:],
+        "stderr": stderr.decode("utf-8", errors="replace")[-max_chars // 2:],
         "execution_backend": settings.execution_backend,
+        **structured,
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _error_payload(message: str) -> str:
+    payload = {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": message[-settings.max_output_chars // 2:],
+        "execution_backend": settings.execution_backend,
+        "has_result": False,
+        "result": None,
+        "result_type": None,
     }
     return json.dumps(payload, ensure_ascii=False)
 
 
 async def run_python_local(session_id: str, code: str, timeout: int | None = None) -> str:
-    """Run generated Python with the current interpreter.
-
-    This is convenient for local prototyping, but it is NOT a security sandbox.
-    The process runs with the same OS permissions as the FastAPI application.
-    """
     workspace = session_dir(session_id)
     script = workspace / "_agent_code.py"
-    script.write_text(code, encoding="utf-8")
+    script.write_text(_instrument_code(code), encoding="utf-8")
     timeout = timeout or settings.execution_timeout_seconds
 
-    # Do not forward app secrets such as GOOGLE_API_KEY to generated code.
     child_env = {
         "PATH": os.environ.get("PATH", ""),
         "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
@@ -80,10 +164,9 @@ async def run_python_local(session_id: str, code: str, timeout: int | None = Non
 
 
 async def run_python_in_docker(session_id: str, code: str, timeout: int | None = None) -> str:
-    """Run generated Python inside an isolated Docker container."""
     workspace = session_dir(session_id)
     script = workspace / "_agent_code.py"
-    script.write_text(code, encoding="utf-8")
+    script.write_text(_instrument_code(code), encoding="utf-8")
     timeout = timeout or settings.execution_timeout_seconds
 
     cmd = [
@@ -126,8 +209,11 @@ async def run_python_in_docker(session_id: str, code: str, timeout: int | None =
 
 
 async def execute_python_code(session_id: str, code: str) -> str:
-    if settings.execution_backend == "local":
-        return await run_python_local(session_id, code)
-    if settings.execution_backend == "docker":
-        return await run_python_in_docker(session_id, code)
-    raise SandboxError(f"Unsupported execution backend: {settings.execution_backend}")
+    try:
+        if settings.execution_backend == "local":
+            return await run_python_local(session_id, code)
+        if settings.execution_backend == "docker":
+            return await run_python_in_docker(session_id, code)
+        raise SandboxError(f"Unsupported execution backend: {settings.execution_backend}")
+    except Exception as exc:
+        return _error_payload(str(exc))

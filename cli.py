@@ -1,111 +1,171 @@
 #!/usr/bin/env python3
-"""Terminal streaming chat. Usage: uv run python cli.py /path/to/file.csv"""
+"""Terminal streaming chat. Usage: uv run python cli.py file1.csv [file2.csv ...] [--debug]"""
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 import sys
 import uuid
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+
 from langgraph.checkpoint.memory import MemorySaver
 
-from agents.chat_agent import build_agent
-from tools.sandbox import session_dir
+from agents.tabular_agent.agent import TabularAgent, _PROFILER_SRC
+from tools.sandbox import session_dir, stage_workspace_file
 
 
-DEBUG = False
+def _indent(text: str, prefix: str = "    ") -> str:
+    return "\n".join(f"{prefix}{line}" if line else prefix.rstrip() for line in text.splitlines())
 
 
-async def chat(file_path: str) -> None:
-    src = Path(file_path).resolve()
-    if not src.exists():
-        print(f"File not found: {src}", file=sys.stderr)
-        sys.exit(1)
+def _print_tool_input(name: str, value) -> None:
+    if not value:
+        return
+
+    print("    input:")
+    if name == "execute_python" and isinstance(value, dict) and value.get("code"):
+        print("      code:")
+        print(_indent(str(value["code"]), "        "))
+        rest = {k: v for k, v in value.items() if k != "code"}
+        if rest:
+            print("      args:")
+            print(_indent(json.dumps(rest, ensure_ascii=False, indent=2, default=str), "        "))
+    else:
+        print(_indent(json.dumps(value, ensure_ascii=False, indent=2, default=str), "      "))
+
+
+def _print_tool_result(content: str, raw: str | None = None, debug: bool = False) -> None:
+    if not content:
+        return
+
+    try:
+        payload = json.loads(content)
+    except (TypeError, json.JSONDecodeError):
+        print(_indent(content, "    "))
+        return
+
+    if not isinstance(payload, dict):
+        print(_indent(json.dumps(payload, ensure_ascii=False, indent=2, default=str), "    "))
+        return
+
+    for key in ("stdout", "stderr"):
+        value = str(payload.get(key) or "").rstrip()
+        if value:
+            print(f"    {key}:")
+            print(_indent(value, "      "))
+
+    known_keys = {"stdout", "stderr", "exit_code"}
+    extra = {k: v for k, v in payload.items() if k not in known_keys}
+    if extra:
+        print(_indent(json.dumps(extra, ensure_ascii=False, indent=2, default=str), "    "))
+
+    if "exit_code" in payload:
+        print(f"    exit_code: {payload['exit_code']}")
+
+    if debug and raw and raw != content:
+        print("    raw:")
+        print(_indent(raw, "      "))
+
+
+async def chat(file_paths: list[str], mode: str = "general", debug: bool = False) -> None:
+    files = [Path(p).resolve() for p in file_paths]
+    for f in files:
+        if not f.exists():
+            print(f"File not found: {f}", file=sys.stderr)
+            sys.exit(1)
 
     session_id = uuid.uuid4().hex
-    shutil.copy(src, session_dir(session_id) / src.name)
+    workspace = session_dir(session_id)
 
-    checkpointer = MemorySaver()
-    agent = build_agent(session_id, checkpointer)
-    config = {"configurable": {"thread_id": session_id}, "recursion_limit": 100}
+    data_dir = workspace / "data"
+    data_dir.mkdir(exist_ok=True)
+    for f in files:
+        stage_workspace_file(f, data_dir / f.name)
+    stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
 
-    print(f"File: {src.name}  |  session: {session_id[:8]}")
+    file_list = "\n".join(f"- data/{f.name}" for f in files)
+    print(f"Files: {', '.join(f.name for f in files)}  |  session: {session_id[:8]}")
     print("Nhập câu hỏi (Ctrl+C hoặc 'exit' để thoát)\n")
 
-    while True:
-        try:
-            user_input = input("Bạn: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nBye.")
-            break
+    agent = TabularAgent(session_id=session_id, schema_mode=mode, checkpointer=MemorySaver())
+    thread_id = session_id
+    first_turn = True
 
-        if not user_input or user_input.lower() == "exit":
-            break
+    try:
+        while True:
+            try:
+                user_input = input("Bạn: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nBye.")
+                break
 
-        inputs = {"messages": [{"role": "user", "content": user_input}]}
-        print("Agent: ", end="", flush=True)
+            if not user_input or user_input.lower() == "exit":
+                break
 
-        async for event in agent.astream_events(inputs, config=config, version="v2"):
-            kind = event["event"]
+            # Inject file context on the first turn so agent knows what's in workspace
+            if first_turn and files:
+                message = f"Files CSV có sẵn trong workspace:\n{file_list}\n\n{user_input}"
+                first_turn = False
+            else:
+                message = user_input
 
-            if DEBUG:
-                print(f"\n[DBG] {kind} | name={event.get('name')} | data_keys={list(event.get('data',{}).keys())}", flush=True)
-                if kind == "on_chat_model_stream":
-                    chunk = event["data"].get("chunk")
-                    print(f"      content={repr(chunk.content if chunk else None)}", flush=True)
-                    print(f"      tool_call_chunks={getattr(chunk, 'tool_call_chunks', None)}", flush=True)
-                elif kind == "on_chat_model_end":
-                    out = event["data"].get("output")
-                    print(f"      output.content={repr(getattr(out, 'content', None))}", flush=True)
-                    print(f"      output.tool_calls={getattr(out, 'tool_calls', None)}", flush=True)
-                    print(f"      output.additional_kwargs={getattr(out, 'additional_kwargs', {})}", flush=True)
-                elif kind == "on_chat_model_start":
-                    msgs = event["data"].get("messages", [[]])
-                    for m in (msgs[0] if msgs else [])[:3]:
-                        print(f"      input msg type={type(m).__name__} content={repr(getattr(m,'content',''))[:300]}", flush=True)
-                elif kind == "on_chain_end" and event.get("name") == "LangGraph":
-                    out = event["data"].get("output")
-                    import json as _json
-                    try:
-                        msgs = out.get("messages", []) if isinstance(out, dict) else []
-                        for m in msgs[-2:]:
-                            print(f"      msg type={type(m).__name__} content={repr(getattr(m,'content',None))[:200]}", flush=True)
-                    except Exception as ex:
-                        print(f"      chain_end parse err: {ex}", flush=True)
+            print("Agent:", flush=True)
+            current_source: str | None = None
 
-            if kind == "on_chat_model_stream":
-                chunk = event["data"]["chunk"]
-                content = chunk.content
-                if isinstance(content, list):
-                    for block in content:
-                        if not isinstance(block, dict):
-                            continue
-                        if block.get("type") == "text" and block.get("text"):
-                            print(block["text"], end="", flush=True)
-                        elif block.get("type") == "thinking" and block.get("thinking"):
-                            print(f"\n[thinking] {block['thinking'][:120]}…", flush=True)
-                elif isinstance(content, str) and content:
-                    print(content, end="", flush=True)
+            async for event in agent.stream(message, thread_id=thread_id):
+                kind = event["event"]
 
-            elif kind == "on_tool_start":
-                print(f"\n[tool: {event.get('name')}] ", end="", flush=True)
+                if kind == "node_start":
+                    node = event.get("node", "")
+                    print(f"  [{node}…]", flush=True)
 
-            elif kind == "on_tool_end":
-                print("[done]", flush=True)
-                print("Agent: ", end="", flush=True)
+                elif kind == "token":
+                    source = event.get("source") or "model"
+                    if source != current_source:
+                        if current_source is not None:
+                            print(flush=True)
+                        print(f"  [{source}] ", end="", flush=True)
+                        current_source = source
+                    print(event["text"], end="", flush=True)
 
-            elif kind == "on_custom_event" and event.get("name") == "token":
-                text = event.get("data", {}).get("text", "")
-                if text:
-                    print(text, end="", flush=True)
+                elif kind == "tool_start":
+                    if current_source is not None:
+                        print(flush=True)
+                        current_source = None
+                    name = event.get("name", "")
+                    print(f"  [tool_start:{name}]", flush=True)
+                    _print_tool_input(name, event.get("input"))
 
-        print()  # newline after response
+                elif kind == "tool_result":
+                    if current_source is not None:
+                        print(flush=True)
+                        current_source = None
+                    name = event.get("name", "")
+                    print(f"  [tool_result:{name}]", flush=True)
+                    _print_tool_result(
+                        event.get("content", ""),
+                        raw=event.get("raw"),
+                        debug=debug,
+                    )
+
+                elif kind == "done":
+                    break
+
+            if current_source is not None:
+                print()
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: uv run python cli.py /path/to/file.csv [--debug]")
-        sys.exit(1)
-    DEBUG = "--debug" in sys.argv
-    asyncio.run(chat(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser(description="CSV chat agent CLI")
+    parser.add_argument("files", nargs="+", help="CSV/XLSX files to analyse")
+    parser.add_argument("--mode", choices=["bctc", "general"], default="general")
+    parser.add_argument("--debug", action="store_true")
+    args = parser.parse_args()
+
+    asyncio.run(chat(args.files, mode=args.mode, debug=args.debug))

@@ -1,20 +1,41 @@
-"""F-51 · Batch Runner.
+"""Batch Runner: questions → retrieve → TabularAgent → run folder.
 
-CLI: questions → parse → retrieve (hybrid) → generate+retry → run → predictions.json
-Async with semaphore for parallel LLM calls.
+Usage:
+    # Auto-create run folder under runs/:
+    python -m pipeline.runner \\
+        --questions mock_data/questions.json \\
+        --catalog mock_data/catalog.json
+
+    # Explicit output file (legacy):
+    python -m pipeline.runner --questions ... --catalog ... --output predictions.json
+
+Run folder layout:
+    runs/<timestamp>_<mode>_<questions_stem>/
+        predictions.json
+        meta.json
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import os
+import uuid
+from datetime import datetime
 from pathlib import Path
 
-from agents.analysis_agent import run_analysis_agent
-from eval.score_execution import _make_executable, run_pandas_code
-from modules.execution.code_generator import generate_pandas_query
-from modules.retrieval.competition.parser import parse_query
-from modules.retrieval.competition.retriever import load_hybrid_retriever
+from agents.tabular_agent.agent import TabularAgent
+from rag.retriever.hybrid import load_hybrid_retriever
+
+RUNS_DIR = Path("runs")
+
+
+def _make_run_dir(schema_mode: str, questions_path: str) -> Path:
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    stem = Path(questions_path).stem
+    run_dir = RUNS_DIR / f"{timestamp}_{schema_mode}_{stem}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
 
 
 async def run_batch(
@@ -23,17 +44,16 @@ async def run_batch(
     data_dir: str = "mock_data",
     output_path: str | None = None,
     concurrency: int = 5,
-    mode: str = "hybrid",
     schema_mode: str = "general",
     retriever_mode: str = "competition",
 ) -> list[dict]:
     questions = json.loads(Path(questions_path).read_text(encoding="utf-8"))
-    if retriever_mode == "general":
-        from modules.retrieval.general.retriever import load_general_retriever
-        retriever = load_general_retriever(catalog_path)
-    else:
-        retriever = load_hybrid_retriever(catalog_path)
+
+    schema_mode = "general" if retriever_mode == "general" else "bctc"
+    retriever = load_hybrid_retriever(catalog_path, schema_mode=schema_mode)
+
     sem = asyncio.Semaphore(concurrency)
+    debug = os.environ.get("AGENT_DEBUG") == "1"
     predictions: list[dict | None] = [None] * len(questions)
 
     async def process(idx: int, item: dict) -> None:
@@ -41,76 +61,86 @@ async def run_batch(
             qid = item["id"]
             question = item["question"]
 
-            if retriever_mode == "general":
-                tables = retriever.retrieve(question, top_k=5)
-            else:
-                parsed = parse_query(question)
-                tables = retriever.retrieve(parsed, top_k=5)
+            tables = retriever.retrieve(question, top_k=5)
+
             relevant_docs = [t.doc_id for t in tables]
+            relevant_tables = [f"{t.doc_id}|0" for t in tables]
+            csv_path = tables[0].csv_path if tables else ""
 
             pandas_query = ""
             result: float | None = None
 
             try:
-                if mode == "agent":
-                    result, last_code = await run_analysis_agent(question, tables, data_dir, schema_mode)
-                    pandas_query = last_code or ""
-                else:  # fast or hybrid
-                    pandas_query = await asyncio.to_thread(
-                        generate_pandas_query, question, tables, data_dir, None, schema_mode
-                    )
-                    result, error = run_pandas_code(_make_executable(pandas_query), data_dir)
-                    if error:
-                        print(f"[Q{qid}] retry: {error[:80]}")
-                        pandas_query = await asyncio.to_thread(
-                            generate_pandas_query, question, tables, data_dir, error[:500], schema_mode
-                        )
-                        result, error = run_pandas_code(_make_executable(pandas_query), data_dir)
-                        if error:
-                            print(f"[Q{qid}] retry failed: {error[:80]}")
-                    if result is None and mode == "hybrid":
-                        print(f"[Q{qid}] fast failed, falling back to agent")
-                        agent_result, agent_code = await run_analysis_agent(question, tables, data_dir, schema_mode)
-                        if agent_result is not None:
-                            result = agent_result
-                            pandas_query = agent_code or pandas_query
+                agent = TabularAgent(
+                    session_id=f"pipeline_{uuid.uuid4().hex[:12]}",
+                    schema_mode=schema_mode,
+                )
+                result, last_code = await agent.run(question, tables, data_dir, debug=debug)
+                pandas_query = last_code or ""
             except Exception as exc:
                 print(f"[Q{qid}] error: {exc}")
 
-            status = f"answer={result}" if result is not None else "answer=None"
-            print(f"[Q{qid}] docs={relevant_docs[:2]} {status}")
+            print(f"[Q{qid}] docs={relevant_docs[:2]} answer={result}")
 
             predictions[idx] = {
                 "id": qid,
+                "question": question,
                 "relevant_docs": relevant_docs,
+                "relevant_tables": relevant_tables,
                 "pandas_query": pandas_query,
+                "csv_path": csv_path,
                 "answer": result,
             }
 
     await asyncio.gather(*[process(i, item) for i, item in enumerate(questions)])
-
     result_list = [p for p in predictions if p is not None]
-    if output_path:
+
+    # Determine where to save
+    if output_path and output_path.endswith(".json"):
+        # Legacy: direct file output
         Path(output_path).write_text(
             json.dumps(result_list, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         print(f"Saved {len(result_list)} predictions → {output_path}")
+    else:
+        # Run folder (auto-named or explicit directory)
+        run_dir = Path(output_path) if output_path else _make_run_dir(schema_mode, questions_path)
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        pred_file = run_dir / "predictions.json"
+        pred_file.write_text(json.dumps(result_list, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        meta = {
+            "timestamp": datetime.now().isoformat(),
+            "schema_mode": schema_mode,
+            "retriever_mode": retriever_mode,
+            "concurrency": concurrency,
+            "questions": questions_path,
+            "catalog": catalog_path,
+            "data_dir": data_dir,
+        }
+        (run_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Saved {len(result_list)} predictions → {run_dir}/")
+        print(f"Score with: python -m eval.run_eval --predictions {run_dir}/")
 
     return result_list
 
 
 def _cli() -> None:
-    parser = argparse.ArgumentParser(description="Batch runner: questions → predictions.json")
+    parser = argparse.ArgumentParser(description="Batch runner: questions → predictions")
     parser.add_argument("--questions", required=True)
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--data-dir", default="mock_data")
-    parser.add_argument("--output", default="predictions.json")
+    parser.add_argument("--output", default=None,
+                        help="Output file (.json) or run folder (default: auto runs/<timestamp>/)")
     parser.add_argument("--concurrency", type=int, default=5)
-    parser.add_argument("--mode", choices=["fast", "agent", "hybrid"], default="hybrid")
     parser.add_argument("--schema-mode", choices=["general", "bctc"], default="general")
     parser.add_argument("--retriever-mode", choices=["competition", "general"], default="competition")
     args = parser.parse_args()
-    asyncio.run(run_batch(args.questions, args.catalog, args.data_dir, args.output, args.concurrency, args.mode, args.schema_mode, args.retriever_mode))
+    asyncio.run(run_batch(
+        args.questions, args.catalog, args.data_dir, args.output,
+        args.concurrency, args.schema_mode, args.retriever_mode,
+    ))
 
 
 if __name__ == "__main__":
