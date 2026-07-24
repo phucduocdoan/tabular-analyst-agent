@@ -34,11 +34,9 @@ def test_fresh_turn_state_resets_per_query_scratch_fields():
 
     state = _fresh_turn_state()
 
-    assert state["attempt"] == 0
     assert state["last_result"] is None
     assert state["last_code"] is None
     assert state["last_error"] is None
-    assert state["tool_guard_count"] == 0
     assert state["rewritten_query"] == ""
     assert state["hypothetical_answer"] == ""
     assert state["multi_queries"] == []

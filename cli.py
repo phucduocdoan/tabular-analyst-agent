@@ -9,12 +9,16 @@ import sys
 import uuid
 from pathlib import Path
 
+# Load .env into os.environ before any LangSmith-sensitive imports
+from dotenv import find_dotenv, load_dotenv
+load_dotenv(find_dotenv(), override=True)
+
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from agents.tabular_agent.agent import TabularAgent, _PROFILER_SRC
-from tools.sandbox import session_dir, stage_workspace_file
+from agents.tabular_agent.agent import TabularAgent
+from tools.sandbox import session_dir, stage_profiler, stage_workspace_file
 
 
 def _indent(text: str, prefix: str = "    ") -> str:
@@ -84,7 +88,7 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
     data_dir.mkdir(exist_ok=True)
     for f in files:
         stage_workspace_file(f, data_dir / f.name)
-    stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
+    stage_profiler(workspace)
 
     file_list = "\n".join(f"- data/{f.name}" for f in files)
     print(f"Files: {', '.join(f.name for f in files)}  |  session: {session_id[:8]}")
