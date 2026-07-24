@@ -4,7 +4,7 @@ WITH bm25 AS (
   SELECT id, csv_path, description,
          row_number() OVER (ORDER BY paradedb.score(id) DESC) AS r
   FROM csv_catalog
-  WHERE session_id = :sid AND doc_text @@@ :q
+  WHERE session_id = :sid AND id @@@ paradedb.match('doc_text', :q)
   LIMIT :fetch
 ),
 sem AS (
