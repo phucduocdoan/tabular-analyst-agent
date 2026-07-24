@@ -44,19 +44,33 @@ class TabularAgent(BaseAgent):
         schema_mode: str | None = None,
         checkpointer=None,
         retrieve_fn=None,
+        list_files_fn=None,
     ) -> None:
         self._session_id = session_id
         self._schema_mode = schema_mode or settings.schema_mode
         self._retrieve_fn = retrieve_fn
+        self._list_files_fn = list_files_fn or self._default_list_workspace_files
         self._profile_cache: dict[str, str] = {}
         self._solve_agent = SolveAgent(profile_cache=self._profile_cache)
 
         model = get_chat_model()
         super().__init__(model=model, tools=[], checkpointer=checkpointer)
 
+    def _default_list_workspace_files(self) -> list[dict[str, Any]]:
+        data_dir = session_dir(self._session_id) / "data"
+        if not data_dir.exists():
+            return []
+        files = [
+            p for p in sorted(data_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in {".csv", ".xlsx", ".xls"}
+        ]
+        if len(files) > settings.retrieval_fallback_max_files:
+            return []
+        return [{"csv_path": f"data/{p.name}", "description": ""} for p in files]
+
     def _build_graph(self):
         retrieve_fn = self._retrieve_fn or _noop_retrieve
-        retrieval_node = make_retrieval_node(retrieve_fn)
+        retrieval_node = make_retrieval_node(retrieve_fn, list_files_fn=self._list_files_fn)
         return build_graph(
             model=self._model,
             solve_agent=self._solve_agent,
