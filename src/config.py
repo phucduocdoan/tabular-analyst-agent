@@ -6,9 +6,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     # === LLM ===
+    llm_backend: Literal["gemini", "vllm"] = "gemini"
     gemini_model: str = "gemini-2.5-flash"
     vllm_base_url: str = "http://localhost:8989/v1"
     vllm_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    vllm_codegen_model: str = ""  # optional override; empty → falls back to vllm_model
 
     # === Embedding ===
     embedding_model: str = "bkai-foundation-models/vietnamese-bi-encoder"
