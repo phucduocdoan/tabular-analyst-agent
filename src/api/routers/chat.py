@@ -9,7 +9,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
-from api.deps import SAFE_SESSION_ID, get_or_create_agent, make_pgvector_retrieve_fn
+from api.deps import SAFE_SESSION_ID, get_or_create_agent
+from rag.retriever.factory import make_retrieve_fn
 from api.openai_adapter import build_openai_response, openai_stream
 from config import settings
 from tools.sandbox import session_dir
@@ -43,7 +44,7 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
         agent = TabularAgent(
             session_id=request.session_id,
             checkpointer=req.app.state.checkpointer,
-            retrieve_fn=make_pgvector_retrieve_fn(request.session_id),
+            retrieve_fn=make_retrieve_fn(request.session_id),
         )
         req.app.state.agents[request.session_id] = agent
 
