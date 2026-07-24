@@ -27,6 +27,8 @@ class TabularState(AgentState, total=False):
     last_code:           str | None
     last_result:         Any          # any JSON-serializable (numeric, str, list, dict)
     last_error:          str | None
+    last_evidence:       str
+    last_source_files:   list[str]
 
     # observability — merged across nodes (not replaced)
     debug:               Annotated[dict[str, Any], _merge_debug]

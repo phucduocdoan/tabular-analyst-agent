@@ -8,18 +8,18 @@ from agents.tabular_agent.agent import TabularAgent
 
 def test_tabular_agent_instantiation():
     with patch("agents.tabular_agent.agent.get_chat_model", return_value=MagicMock()), \
-         patch("agents.tabular_agent.solve_agent.agent.get_catalog_llm", return_value=MagicMock()):
+         patch("agents.tabular_agent.pandas_solver.agent.get_codegen_llm", return_value=MagicMock()):
         agent = TabularAgent(session_id="test_session", schema_mode="bctc")
 
     assert agent._session_id == "test_session"
     assert agent._schema_mode == "bctc"
     assert agent._graph is not None
-    assert agent._solve_agent.graph is not None
+    assert agent._solver.graph is not None
 
 
 def test_tabular_agent_graph_has_deterministic_nodes():
     with patch("agents.tabular_agent.agent.get_chat_model", return_value=MagicMock()), \
-         patch("agents.tabular_agent.solve_agent.agent.get_catalog_llm", return_value=MagicMock()):
+         patch("agents.tabular_agent.pandas_solver.agent.get_codegen_llm", return_value=MagicMock()):
         agent = TabularAgent(session_id="test_session2")
 
     nodes = set(agent._graph.get_graph().nodes)

@@ -18,7 +18,7 @@ flowchart LR
     VERIFY -->|có file| SOLVE
     VERIFY -->|rỗng| NOFILES["no_files"] --> ANSWER
 
-    subgraph SUB["SolveAgent sub-graph"]
+    subgraph SUB["PandasSolver sub-graph"]
         direction TB
         SOLVE["profile_and_ground → codegen → validate_code → execute_code → validate_result"]
         SOLVE -->|error, attempt < 2| SOLVE
@@ -27,7 +27,7 @@ flowchart LR
     SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (float)"]
 ```
 
-Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `SolveAgent` với retry ≤ 2. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
+Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `PandasSolver` với retry ≤ 2. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
 
 ### Hai schema mode
 
@@ -45,18 +45,18 @@ src/
   agents/
     base/                  # BaseAgent (model + tools + checkpointer)
     tabular_agent/
-      agent.py             # TabularAgent — .run() cho batch, .stream() cho chat; instantiate SolveAgent
+      agent.py             # TabularAgent — .run() cho batch, .stream() cho chat; instantiate PandasSolver
       graph.py             # Orchestrator: intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)
       node.py              # intent, rewrite, retrieval, verify_coverage, solve, format_answer, chitchat, no_files
       state.py             # TabularState + _fresh_turn_state (reset scratch per-turn)
       prompt.py            # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
-      solve_agent/         # Compiled sub-graph — invoked from `solve` node via ainvoke
-        agent.py           # SolveAgent(BaseAgent) — get_catalog_llm (low-temp)
+      pandas_solver/         # Compiled sub-graph — invoked from `solve` node via ainvoke
+        agent.py           # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
         graph.py           # build_solve_graph (max_retries=2)
         node.py            # profile_and_ground → codegen → validate_code → execute_code → validate_result
         state.py           # SolveState TypedDict (question, tables, code, attempt, error, result, ...)
         prompt.py          # get_codegen_system + GENERAL_DATA_RULES (+ optional BCTC)
-        tools/             # async helpers (KHÔNG phải @tool): profile, grounding, validation, guards
+        helpers/           # async helpers (KHÔNG phải @tool): profile, grounding, validation, guards
 
   rag/
     catalog/               # build catalog cho general/bctc

@@ -21,7 +21,7 @@ def route_after_intent(state: TabularState) -> str:
 
 def build_graph(
     model,
-    solve_agent,
+    solver,
     retrieval_node,
     *,
     schema_mode: str,
@@ -35,7 +35,7 @@ def build_graph(
     g.add_node("retrieval",        retrieval_node)
     g.add_node("verify_coverage",  verify_coverage_node)
     g.add_node("no_files",         make_no_files_node())
-    g.add_node("solve",            make_solve_node(solve_agent, schema_mode))
+    g.add_node("solve",            make_solve_node(solver, schema_mode))
     g.add_node("format_answer",    make_format_answer_node(model))
 
     g.set_entry_point("intent")

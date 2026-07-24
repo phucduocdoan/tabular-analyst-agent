@@ -28,7 +28,7 @@ flowchart LR
         R --> AGENT --> OUT
     end
 
-    subgraph GRAPH["Shared LangGraph (TabularAgent) — deterministic orchestrator + SolveAgent sub-graph"]
+    subgraph GRAPH["Shared LangGraph (TabularAgent) — deterministic orchestrator + PandasSolver sub-graph"]
         G["intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)"]
     end
 
@@ -42,7 +42,7 @@ flowchart LR
 
 ## 2. LangGraph — `agents/tabular_agent/graph.py`
 
-Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`). Sub-graph `SolveAgent` được invoke qua `ainvoke` từ node `solve`.
+Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`). Sub-graph `PandasSolver` được invoke qua `ainvoke` từ node `solve`.
 
 ### Orchestrator flow
 
@@ -56,7 +56,7 @@ flowchart TD
     REWRITE --> RETRIEVE[retrieval]
     RETRIEVE --> VERIFY[verify_coverage]
 
-    VERIFY -->|có file| SOLVE[solve<br/>invoke SolveAgent]
+    VERIFY -->|có file| SOLVE[solve<br/>invoke PandasSolver]
     VERIFY -->|rỗng| NOFILES[no_files]
 
     SOLVE --> FORMAT[format_answer]
@@ -66,7 +66,7 @@ flowchart TD
     CHITCHAT --> END3([END])
 ```
 
-### SolveAgent sub-graph — `agents/tabular_agent/solve_agent/graph.py`
+### PandasSolver sub-graph — `agents/tabular_agent/pandas_solver/graph.py`
 
 ```mermaid
 flowchart TD
@@ -87,20 +87,20 @@ flowchart TD
 | `rewrite` | user message + history | `rewritten_query`, `hypothetical_answer`, `multi_queries` (3 LLM call **song song** qua `asyncio.gather`) | 3 |
 | `retrieval` | rewrite output | `retrieved_files: list[dict]` (qua `retrieve_fn`) | 0 (chat: ParadeDB BM25 + vector hybrid; batch: skip vì pre-seeded) |
 | `verify_coverage` | `retrieved_files` | route `solve` (nếu có file) hoặc `no_files` (short-circuit) | 0 |
-| `solve` | question + `retrieved_files` | invoke `SolveAgent.ainvoke(...)` → `last_result`, `last_code`, `last_error` | (đếm trong sub-graph) |
+| `solve` | question + `retrieved_files` | invoke `PandasSolver.ainvoke(...)` → `last_result`, `last_code`, `last_error` | (đếm trong sub-graph) |
 | `format_answer` | question + `last_result` + `last_code` | assistant message (streaming) | 1 |
 | `no_files` | — | assistant "không tìm được file phù hợp" | 0 (template) |
 | `chitchat` | messages | assistant reply | 1 (streaming) |
 
-### Các node — SolveAgent
+### Các node — PandasSolver
 
 | Node | Đầu vào | Đầu ra | LLM calls |
 |---|---|---|---|
 | `profile_and_ground` | `tables` (từ retrieval) | compact schema context + profile cache | 0 |
-| `codegen` | question + schema context (+ `error` nếu retry) | `code` (Pandas script) | 1 (`get_catalog_llm`, low-temp) |
+| `codegen` | question + schema context (+ `error` nếu retry) | `code` (Pandas script) | 1 (`get_codegen_llm`, low-temp) |
 | `validate_code` | `code` | pass or `error` (AST whitelist, scoped `read_csv`, require `result`) | 0 |
 | `execute_code` | `code` | `result` hoặc `error` (sandbox exec) | 0 |
-| `validate_result` | `result` | pass hoặc `error` (`guard_result` reject None/bool/NaN/Inf/non-numeric) | 0 |
+| `validate_result` | `result` | pass hoặc `error` (`guard_result` lift `result` + `evidence` from stdout; reject None/NaN/Inf/non-zero exit) | 0 |
 
 Retry ≤ `max_retries` (default 2), quyết định bởi `route_after_validate_result` dựa vào `state["error"]` và `state["attempt"]`.
 
@@ -109,7 +109,7 @@ Retry ≤ `max_retries` (default 2), quyết định bởi `route_after_validate
 - **`TabularState`** (orchestrator, `agents/tabular_agent/state.py`), reset per-turn qua `_fresh_turn_state()`:
   - Persistent (checkpointed): `messages`, `intent`
   - Reset mỗi turn: `rewritten_query`, `hypothetical_answer`, `multi_queries`, `retrieved_files`, `last_code`, `last_result`, `last_error`, `debug`
-- **`SolveState`** (sub-graph, `agents/tabular_agent/solve_agent/state.py`) — riêng biệt: `question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, `session_id`, …
+- **`SolveState`** (sub-graph, `agents/tabular_agent/pandas_solver/state.py`) — riêng biệt: `question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, `session_id`, …
 
 ### Retrieval contract
 
@@ -147,14 +147,14 @@ Two backends selectable via `RETRIEVER_BACKEND` (default `paradedb`):
 
 **Không còn tool nào.** Orchestrator là deterministic graph; LLM chỉ đóng vai trò node (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`), không có ReAct loop.
 
-Các helper module (async function, KHÔNG phải `@tool`) trong `solve_agent/tools/`:
+Các helper module (async function, KHÔNG phải `@tool`) trong `pandas_solver/helpers/`:
 
 | Helper | Chức năng |
 |---|---|
 | `profile.py::profile_file_core` | Profile CSV/XLSX + content-hash cache |
 | `grounding.py` | Build compact schema context từ profile |
 | `validation.py` | AST whitelist import (`pandas`, `numpy`) + scoped `read_csv` path + require `result` assignment |
-| `guards.py::guard_result` | Reject None / bool / NaN / Inf / non-numeric |
+| `guards.py::guard_result` | Lift `result` + trimmed stdout (`evidence`); reject `None` / NaN / Inf / non-zero exit |
 
 ---
 
@@ -321,19 +321,19 @@ src/
 ├── agents/
 │   ├── base/                       # BaseAgent
 │   └── tabular_agent/
-│       ├── agent.py                # TabularAgent (run + stream), instantiate SolveAgent
+│       ├── agent.py                # TabularAgent (run + stream), instantiate PandasSolver
 │       ├── graph.py                # build_graph + route_after_intent / route_after_verify_coverage
 │       ├── node.py                 # intent, rewrite, retrieval, verify_coverage, solve, format_answer, chitchat, no_files
 │       ├── state.py                # TabularState + _fresh_turn_state
 │       ├── prompt.py               # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
 │       ├── helpers.py
-│       └── solve_agent/            # Compiled sub-graph invoked from orchestrator's `solve` node
-│           ├── agent.py            # SolveAgent(BaseAgent) — get_catalog_llm (low-temp)
+│       └── pandas_solver/            # Compiled sub-graph invoked from orchestrator's `solve` node
+│           ├── agent.py            # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
 │           ├── graph.py            # build_solve_graph (max_retries=2)
 │           ├── node.py             # profile_and_ground, codegen, validate_code, execute_code, validate_result
 │           ├── state.py            # SolveState TypedDict
 │           ├── prompt.py           # get_codegen_system + GENERAL_DATA_RULES (+ optional BCTC)
-│           └── tools/              # helpers (async functions, KHÔNG phải @tool)
+│           └── helpers/            # async functions (KHÔNG phải @tool)
 │               ├── profile.py     # profile_file_core (content-hash cache)
 │               ├── grounding.py   # compact schema context
 │               ├── validation.py  # AST whitelist + scoped read_csv + require `result`
@@ -396,7 +396,7 @@ tests/
 │   │   ├── test_state.py             # _fresh_turn_state (reset scratch fields)
 │   │   ├── test_prompt.py            # FORMAT_ANSWER_PROMPT / NO_FILES_ANSWER / CHITCHAT_SYSTEM_PROMPT
 │   │   ├── test_routing.py           # route_after_intent, route_after_verify_coverage, route_after_validate_result
-│   │   └── test_graph.py             # TabularAgent instantiation + orchestrator + SolveAgent sub-graph nodes
+│   │   └── test_graph.py             # TabularAgent instantiation + orchestrator + PandasSolver sub-graph nodes
 │   ├── tools/
 │   │   ├── test_sandbox.py           # stage_workspace_file + execute_python
 │   │   └── test_profiler_cache.py    # content-hash cross-session cache

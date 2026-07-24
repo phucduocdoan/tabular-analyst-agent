@@ -1,6 +1,6 @@
-# Refactor Plan: Tabular Agent Graph + Deterministic Orchestrator + SolveAgent Sub-graph
+# Refactor Plan: Tabular Agent Graph + Deterministic Orchestrator + PandasSolver Sub-graph
 
-> **Status**: `quick_solve` tool đã bị **loại bỏ** (2026-07-24) và thay bằng compiled `SolveAgent` sub-graph. Xem Step 14 bên dưới cho changelog.
+> **Status**: `quick_solve` tool đã bị **loại bỏ** (2026-07-24) và thay bằng compiled `PandasSolver` sub-graph. Xem Step 14 bên dưới cho changelog.
 > **Last updated**: 2026-07-24 (post ParadeDB migration).
 > **Scope**: Applies to `src/` and `tests/`. `src_legacy/` is intentionally left unchanged.
 
@@ -18,14 +18,14 @@ The old plan assumed two parallel code-generation paths:
 
 That is no longer true for `src/`.
 
-Current `src` state (post-SolveAgent refactor):
+Current `src` state (post-PandasSolver refactor):
 
 - `src/pipeline/runner.py` has no `fast` / `hybrid` / `agent` mode switch.
 - Batch uses `TabularAgent.run()`.
 - Chat/API uses `TabularAgent.stream()`.
 - Both call the same compiled LangGraph.
 - **Orchestrator là deterministic**: `intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)`. Không còn `agent`/`tools`/`self_correct`/`force_tool`.
-- **`SolveAgent`** là compiled sub-graph riêng (`src/agents/tabular_agent/solve_agent/`), invoke từ node `solve`. Flow: `profile_and_ground → codegen → validate_code → execute_code → validate_result` với retry ≤ 2.
+- **`PandasSolver`** là compiled sub-graph riêng (`src/agents/tabular_agent/pandas_solver/`), invoke từ node `solve`. Flow: `profile_and_ground → codegen → validate_code → execute_code → validate_result` với retry ≤ 2.
 - **Không còn LangChain tool** (`quick_solve`, `profile_file`, `search_tables`, `execute_python` đều đã bị xoá). Mọi LLM call nằm trong node và observable qua `astream_events`.
 - Old `src/modules/code/*` has been removed from active `src`.
 - `src_legacy/` still contains the old implementation and should not be edited as part of this refactor.
@@ -63,15 +63,15 @@ Future RAG/DB architecture note:
 | 3 | Timeout/logging for hybrid | ⚠️ Superseded | Hybrid mode was removed from active `src`; `TabularAgent.run()` has `agent_run_timeout_seconds=180`. `mode_used`/`retry_count` logging was not added because mode switching no longer exists. |
 | 4 | Full eval baseline | ⚠️ Needs rerun | Historical full-20 score exists, but current revision should be rerun after recent graph-state fixes. |
 | 5 | Retrieval state field | ✅ Mostly done | `TabularState.retrieved_files` exists; retrieval node writes it; `search_tables` output is now parsed back into it. Batch still pre-seeds it. |
-| 6 | `quick_solve` tool | ⛔ Superseded | Refactored into `SolveAgent` compiled sub-graph (Step 14). Old tools folder xoá. |
+| 6 | `quick_solve` tool | ⛔ Superseded | Refactored into `PandasSolver` compiled sub-graph (Step 14). Old tools folder xoá. |
 | 7 | Remove fast/hybrid mode | ✅ Done in `src` | `pipeline.runner` has one batch flow through `TabularAgent.run()`. `src_legacy` remains untouched. |
 | 8 | Optimize workspace IO/profile cache | ✅ Done | `stage_workspace_file()` uses symlink/hardlink/copy fallback; profile cache is content-hash based. |
 | 9 | Verification/no regression | ⚠️ Partial | `pytest tests -q --ignore=tests/live` → `61 passed` in reorganized `unit/`+`integration/`+`api/` layout; hard-set agent graph pass `10/10`; full-20 rerun for the current revision is still pending. |
 | 10 | `/api/batch` endpoint | ❌ Not started | No batch router is currently included in `src/api/server.py`. |
 | 11 | Nested config models | ❌ Not started | `src/config.py` is still a flat `Settings` model. |
-| 12 | Graph-state/retry hardening | ✅ Done | Deterministic retry in SolveAgent (`route_after_validate_result`, max 2, counts codegen only). No double-retry. Chat per-turn scratch reset preserved. |
+| 12 | Graph-state/retry hardening | ✅ Done | Deterministic retry in PandasSolver (`route_after_validate_result`, max 2, counts codegen only). No double-retry. Chat per-turn scratch reset preserved. |
 | 13 | Profiler robustness | ⚠️ Partial | See Step 13. |
-| 14 | Deterministic orchestrator + SolveAgent sub-graph | ✅ Done | See Step 14. |
+| 14 | Deterministic orchestrator + PandasSolver sub-graph | ✅ Done | See Step 14. |
 
 ---
 
@@ -225,7 +225,7 @@ Remaining design decision:
 
 ## Step 6 — `quick_solve` Tool ⛔ Superseded (2026-07-24)
 
-`quick_solve` LangChain tool đã bị **xoá hoàn toàn** cùng với `src/agents/tabular_agent/tools/` package. Toàn bộ logic (profile → codegen → validate → execute → repair) được refactor thành compiled sub-graph `SolveAgent`, xem **Step 14** bên dưới.
+`quick_solve` LangChain tool đã bị **xoá hoàn toàn** cùng với `src/agents/tabular_agent/tools/` package. Toàn bộ logic (profile → codegen → validate → execute → repair) được refactor thành compiled sub-graph `PandasSolver`, xem **Step 14** bên dưới.
 
 Lý do bỏ:
 
@@ -455,10 +455,10 @@ Recommendation:
 
 ## Step 12 — Graph-State / Retry Hardening ✅ (finalized 2026-07-24)
 
-Post-SolveAgent refactor, retry hardening được tinh gọn vào sub-graph:
+Post-PandasSolver refactor, retry hardening được tinh gọn vào sub-graph:
 
 - Sandbox exceptions normalized thành JSON error payloads.
-- `SolveAgent.execute_code` node phân biệt: no-result / non-numeric / NaN / Inf / unsafe code / out-of-scope path → `state["error"]` = repairable message.
+- `PandasSolver.execute_code` node phân biệt: no-result / non-numeric / NaN / Inf / unsafe code / out-of-scope path → `state["error"]` = repairable message.
 - `route_after_validate_result` chỉ đếm codegen attempt (max 2), không double-retry.
 - `validate_code` node dùng AST whitelist: chỉ `pandas` + `numpy`; `pd.read_csv`/`pd.read_excel` phải scoped vào allowed files; require `result = ...`.
 - `validate_result` node dùng `guard_result` reject None/bool/NaN/Inf/non-numeric.
@@ -514,7 +514,7 @@ Priority order:
    - Batch vẫn pre-retrieve ngoài graph; quyết định inline vào graph hay đổi thành `candidate_hints` để sau khi có data thật.
 
 3. **P1: Source tracking / result provenance**
-   - Require `source_info` for SolveAgent outputs once false-reject risk is understood.
+   - Require `source_info` for PandasSolver outputs once false-reject risk is understood.
 
 4. **P1: `/api/batch` endpoint**
    - Not started.
@@ -560,7 +560,7 @@ Non-goals (đã cân nhắc và bỏ):
 
 ---
 
-## Step 14 — Deterministic Orchestrator + SolveAgent Sub-graph ✅ (2026-07-24)
+## Step 14 — Deterministic Orchestrator + PandasSolver Sub-graph ✅ (2026-07-24)
 
 Refactor lớn nhất từ khi bắt đầu: thay ReAct loop `agent ⇄ tools` bằng orchestrator deterministic + compiled sub-graph riêng cho code-generation.
 
@@ -578,7 +578,7 @@ intent
 - Route bằng hàm Python thuần: `route_after_intent`, `route_after_verify_coverage`, `route_after_validate_result`.
 - `verify_coverage` short-circuit sang `no_files` khi retrieval rỗng.
 
-### SolveAgent sub-graph (`src/agents/tabular_agent/solve_agent/`)
+### PandasSolver sub-graph (`src/agents/tabular_agent/pandas_solver/`)
 
 ```
 profile_and_ground → codegen → validate_code → execute_code → validate_result
@@ -588,15 +588,15 @@ profile_and_ground → codegen → validate_code → execute_code → validate_r
 
 Package layout:
 
-- `agent.py` — `SolveAgent(BaseAgent)`, dùng `get_catalog_llm()` (low-temp) riêng cho codegen.
+- `agent.py` — `PandasSolver(BaseAgent)`, dùng `get_codegen_llm()` (low-temp) riêng cho codegen.
 - `graph.py` — `build_solve_graph(model, profile_cache, max_retries=2)`.
 - `node.py` — 5 node: `profile_and_ground`, `codegen`, `validate_code`, `execute_code`, `validate_result`.
 - `state.py` — `SolveState` TypedDict (`question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, ...).
 - `prompt.py` — `get_codegen_system(schema_mode)` inject `GENERAL_DATA_RULES` (+ optional BCTC).
-- `tools/` — 4 helper module (KHÔNG phải `@tool`, chỉ là async function):
+- `helpers/` — 4 helper module (KHÔNG phải `@tool`, chỉ là async function):
   - `profile.py::profile_file_core` (content-hash cache)
   - `grounding.py` — build compact schema context.
-  - `guards.py::guard_result` — reject None/bool/NaN/Inf/non-numeric.
+  - `guards.py::guard_result` — lift `result` + trimmed stdout (`evidence`); reject None/NaN/Inf/non-zero exit.
   - `validation.py` — AST whitelist import + scoped `read_csv` path + require `result`.
 
 ### Xoá
@@ -609,7 +609,7 @@ Package layout:
 
 ### Thêm/Sửa orchestrator
 
-- `agent.py`: instantiate `SolveAgent`, truyền `tools=[]` cho `BaseAgent`, inject `session_id` vào graph inputs.
+- `agent.py`: instantiate `PandasSolver`, truyền `tools=[]` cho `BaseAgent`, inject `session_id` vào graph inputs.
 - `node.py`: thêm `make_chitchat_node`, `verify_coverage_node`, `make_no_files_node`, `make_solve_node`, `make_format_answer_node`.
 - `prompt.py`: thêm `FORMAT_ANSWER_PROMPT`, `NO_FILES_ANSWER`, `SOLVE_FAILED_ANSWER`, `CHITCHAT_SYSTEM_PROMPT`.
 
@@ -627,7 +627,7 @@ Package layout:
 
 ## Decisions
 
-- ✅ Active `src` uses graph + `SolveAgent` sub-graph (không còn `quick_solve` tool).
+- ✅ Active `src` uses graph + `PandasSolver` sub-graph (không còn `quick_solve` tool).
 - ✅ `src_legacy/` remains untouched.
 - ✅ Prompt should stay general-first with optional domain rules.
 - ✅ BCTC fixes should come from retrieval/profile/context, not hard-coded prompt hacks.

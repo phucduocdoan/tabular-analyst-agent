@@ -7,17 +7,17 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from agents.tabular_agent.helpers import parse_execute_python_result
-from agents.tabular_agent.solve_agent.prompt import REPAIR_SUFFIX, get_codegen_system
-from agents.tabular_agent.solve_agent.state import SolveState
-from agents.tabular_agent.solve_agent.tools.grounding import (
+from agents.tabular_agent.pandas_solver.prompt import REPAIR_SUFFIX, get_codegen_system
+from agents.tabular_agent.pandas_solver.state import SolveState
+from agents.tabular_agent.pandas_solver.helpers.grounding import (
     build_solve_context,
     format_solve_context,
     parse_profile_payload,
     summarize_solve_context,
 )
-from agents.tabular_agent.solve_agent.tools.guards import guard_result
-from agents.tabular_agent.solve_agent.tools.profile import profile_file_core
-from agents.tabular_agent.solve_agent.tools.validation import validate_generated_code
+from agents.tabular_agent.pandas_solver.helpers.guards import guard_result
+from agents.tabular_agent.pandas_solver.helpers.profile import profile_file_core
+from agents.tabular_agent.pandas_solver.helpers.validation import validate_generated_code
 from tools.sandbox import execute_python_code
 
 _CODE_BLOCK = re.compile(r"```(?:python)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -77,13 +77,20 @@ def make_profile_and_ground_node(profile_cache: dict[str, str]) -> Callable:
             profiled.append((csv_path, profile))
 
         solve_context = build_solve_context(state["question"], profiled, schema_mode=schema_mode)
-        return {
+        has_any_profile = any(p is not None for _, p in profiled)
+        result: dict = {
             "context_text": format_solve_context(solve_context),
             "allowed_paths": list(solve_context.get("allowed_csv_paths") or []),
             "profile_errors": errors,
+            "has_any_profile": has_any_profile,
             "attempt": 0,
             "debug": {"solve_context": summarize_solve_context(solve_context)},
         }
+        if not has_any_profile:
+            first_raw = (errors or ["unknown"])[0]
+            first_err = first_raw.removeprefix("profile_failed: ")
+            result["error"] = f"all_profiles_failed: {first_err}"
+        return result
     return profile_and_ground_node
 
 
@@ -134,9 +141,21 @@ def validate_result_node(state: SolveState) -> dict:
         return {}
     guarded = guard_result(state.get("payload"))
     if guarded.ok:
-        return {"result": guarded.result, "error": None}
+        return {
+            "result": guarded.result,
+            "evidence": guarded.evidence,
+            "source_files": state.get("allowed_paths") or [],
+            "error": None,
+        }
     err = guarded.error or _execution_error(state.get("payload"))
     return {"error": err, "result": None}
+
+
+def route_after_profile(state: SolveState) -> str:
+    """Fail-fast when every file profile failed; otherwise proceed to codegen."""
+    if not state.get("has_any_profile", True):
+        return "end"
+    return "codegen"
 
 
 def make_route_after_validate_result(max_retries: int) -> Callable:

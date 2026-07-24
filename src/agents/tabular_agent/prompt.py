@@ -108,8 +108,15 @@ Câu hỏi: {question}
 Kết quả tính toán:
 {result}
 
+Bằng chứng:
+{evidence}
+
+Nguồn:
+{source_files}
+
 Yêu cầu:
 - Nêu kết quả ngay ở câu đầu tiên.
+- Nếu có bằng chứng (tên người, giá trị thành phần), hãy đề cập trong câu trả lời.
 - Nếu kết quả là số thập phân biểu diễn tỉ lệ, giữ nguyên dạng thập phân (không nhân 100 thành %) trừ khi câu hỏi yêu cầu.
 - Không bịa thêm số liệu ngoài kết quả đã có.
 - Không dùng markdown."""

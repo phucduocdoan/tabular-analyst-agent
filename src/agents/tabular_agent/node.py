@@ -18,6 +18,7 @@ from agents.tabular_agent.prompt import (
     SOLVE_FAILED_ANSWER,
 )
 from agents.tabular_agent.state import TabularState
+from config import settings
 
 
 def make_intent_node(model) -> Callable:
@@ -80,7 +81,7 @@ def make_retrieval_node(retrieve_fn, list_files_fn=None) -> Callable:
             queries.append(q)
         queries.extend(state.get("multi_queries") or [])
         hyde_text = state.get("hypothetical_answer")
-        results = await retrieve_fn(queries, hyde_text, 5) if queries else []
+        results = await retrieve_fn(queries, hyde_text, settings.retrieval_top_k) if queries else []
         fallback_used = False
         if not results and list_files_fn is not None:
             results = list_files_fn() or []
@@ -109,8 +110,8 @@ def make_no_files_node() -> Callable:
     return no_files_node
 
 
-def make_solve_node(solve_agent, schema_mode: str) -> Callable:
-    """Invoke the SolveAgent sub-graph and lift result/code/error into TabularState."""
+def make_solve_node(solver, schema_mode: str) -> Callable:
+    """Invoke the PandasSolver sub-graph and lift result/code/error into TabularState."""
     async def solve_node(state: TabularState) -> dict:
         question = get_last_human_content(state["messages"])
         tables = state.get("retrieved_files") or []
@@ -121,11 +122,13 @@ def make_solve_node(solve_agent, schema_mode: str) -> Callable:
             "schema_mode": schema_mode,
             "tables": tables,
         }
-        result_state = await solve_agent.ainvoke(sub_state)
+        result_state = await solver.ainvoke(sub_state)
         return {
-            "last_result": result_state.get("result"),
-            "last_code":   result_state.get("code"),
-            "last_error":  result_state.get("error"),
+            "last_result":       result_state.get("result"),
+            "last_code":         result_state.get("code"),
+            "last_error":        result_state.get("error"),
+            "last_evidence":     result_state.get("evidence") or "",
+            "last_source_files": result_state.get("source_files") or [],
             "debug": {
                 "solve": result_state.get("debug", {}),
                 "profile_errors": result_state.get("profile_errors", []),
@@ -147,7 +150,14 @@ def make_format_answer_node(model) -> Callable:
             content = SOLVE_FAILED_ANSWER.format(error=(error or "unknown"))
             return {"messages": [AIMessage(content=content)]}
         question = get_last_human_content(state["messages"])
-        prompt = FORMAT_ANSWER_PROMPT.format(question=question, result=result)
+        evidence = state.get("last_evidence") or ""
+        source_files = state.get("last_source_files") or []
+        prompt = FORMAT_ANSWER_PROMPT.format(
+            question=question,
+            result=result,
+            evidence=evidence,
+            source_files=", ".join(source_files) if source_files else "",
+        )
         response = await model.ainvoke([HumanMessage(content=prompt)])
         return {"messages": [response]}
     return format_answer_node
