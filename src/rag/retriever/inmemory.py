@@ -1,4 +1,4 @@
-"""Hybrid retriever: BM25 + bkai Vietnamese embeddings fused via RRF."""
+"""In-memory hybrid retriever (BM25 + bkai embeddings via RRF). Used by pipeline.runner and as the `local` backend."""
 from __future__ import annotations
 
 import json
@@ -8,22 +8,14 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from config import settings
+from rag.catalog.general import build_index_text
 from rag.retriever.bm25 import BM25Retriever, _catalog_text, _tokenize, metadata_boost
 from rag.retriever.rrf import rrf_fuse
 from rag.retriever.semantic import SemanticIndex
 from schemas.retrieval import RetrievedTable
 
 
-def _general_catalog_text(entry: dict) -> str:
-    parts = [
-        entry.get("description", ""),
-        " ".join(entry.get("keywords", [])),
-        " ".join(entry.get("key_items", [])),
-    ]
-    return " ".join(p for p in parts if p)
-
-
-class HybridRetriever:
+class InMemoryHybridRetriever:
     """BM25 + bkai embeddings fused via RRF. schema_mode controls hard filtering."""
 
     def __init__(self, catalog: list[dict], schema_mode: str | None = None) -> None:
@@ -34,9 +26,9 @@ class HybridRetriever:
             self._bm25_retriever = BM25Retriever(catalog)
             texts = [_catalog_text(e) for e in catalog]
         else:
-            corpus = [_tokenize(_general_catalog_text(e)) for e in catalog]
+            corpus = [_tokenize(build_index_text(e)) for e in catalog]
             self._bm25 = BM25Okapi(corpus) if corpus else None
-            texts = [_general_catalog_text(e) for e in catalog]
+            texts = [build_index_text(e) for e in catalog]
 
         self._sem = SemanticIndex(texts)
 
@@ -131,11 +123,20 @@ class HybridRetriever:
         ]
 
 
+def make_inmemory_retrieve_fn(session_id: str):
+    """Session-scoped chat retrieval is not supported by the local backend; use RETRIEVER_BACKEND=paradedb."""
+    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int) -> list[dict]:
+        raise NotImplementedError(
+            "Local backend not supported for chat sessions; use RETRIEVER_BACKEND=paradedb"
+        )
+    return retrieve_fn
+
+
 def load_bm25_retriever(catalog_path: str | Path) -> BM25Retriever:
     catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
     return BM25Retriever(catalog)
 
 
-def load_hybrid_retriever(catalog_path: str | Path, schema_mode: str | None = None) -> HybridRetriever:
+def load_inmemory_retriever(catalog_path: str | Path, schema_mode: str | None = None) -> InMemoryHybridRetriever:
     catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
-    return HybridRetriever(catalog, schema_mode)
+    return InMemoryHybridRetriever(catalog, schema_mode)

@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống — tabular-analyst-agent
 
-> Chat/batch RAG trên dữ liệu bảng (CSV/XLSX). Chat qua FastAPI SSE với pgvector session-scoped; batch qua CLI với HybridRetriever + catalog.json. Cùng chia sẻ một compiled LangGraph.
+> Chat/batch RAG trên dữ liệu bảng (CSV/XLSX). Chat qua FastAPI SSE với ParadeDB session-scoped (BM25 + vector native trong Postgres); batch qua CLI với `InMemoryHybridRetriever` + `catalog.json`. Cùng chia sẻ một compiled LangGraph.
 
 ---
 
@@ -20,7 +20,7 @@ flowchart LR
     subgraph BATCH["Batch (pipeline.runner)"]
         Q["questions.json"]
         CAT["catalog.json<br/>(prebuilt)"]
-        R["HybridRetriever.retrieve<br/>(BM25 + semantic + RRF)"]
+        R["InMemoryHybridRetriever.retrieve<br/>(BM25 + semantic + RRF)"]
         AGENT["TabularAgent.run(<br/>question, tables, data_dir)"]
         OUT["predictions.json<br/>{id, answer, relevant_docs,<br/>relevant_tables, csv_path, pandas_query}"]
         Q --> R
@@ -28,59 +28,88 @@ flowchart LR
         R --> AGENT --> OUT
     end
 
-    subgraph GRAPH["Shared LangGraph (TabularAgent)"]
-        G["intent → rewrite → retrieval → agent ⇄ tools → self_correct"]
+    subgraph GRAPH["Shared LangGraph (TabularAgent) — deterministic orchestrator + SolveAgent sub-graph"]
+        G["intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)"]
     end
 
     CH --> GRAPH
     AGENT --> GRAPH
 ```
 
-Điểm chung: cả hai đều compile cùng một graph. Khác biệt duy nhất ở khâu retrieval — chat inject `retrieve_fn` gọi pgvector, batch pre-seed `retrieved_files` từ `HybridRetriever` và bỏ qua node retrieval.
+Điểm chung: cả hai đều compile cùng một graph. Khác biệt duy nhất ở khâu retrieval — chat inject `retrieve_fn` gọi ParadeDB (BM25 + vector hybrid trong Postgres), batch pre-seed `retrieved_files` từ `InMemoryHybridRetriever` và bỏ qua node retrieval.
 
 ---
 
 ## 2. LangGraph — `agents/tabular_agent/graph.py`
+
+Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`). Sub-graph `SolveAgent` được invoke qua `ainvoke` từ node `solve`.
+
+### Orchestrator flow
 
 ```mermaid
 flowchart TD
     START([START]) --> INTENT[intent]
 
     INTENT -->|analysis| REWRITE[rewrite]
-    INTENT -->|chitchat / clarification| AGENT
+    INTENT -->|chitchat| CHITCHAT[chitchat]
 
     REWRITE --> RETRIEVE[retrieval]
-    RETRIEVE --> AGENT[agent]
+    RETRIEVE --> VERIFY[verify_coverage]
 
-    AGENT -->|tool_calls| TOOLS[tools]
-    AGENT -->|no result, analysis| FORCE[force_tool]
-    AGENT -->|otherwise| END1([END])
+    VERIFY -->|có file| SOLVE[solve<br/>invoke SolveAgent]
+    VERIFY -->|rỗng| NOFILES[no_files]
 
-    TOOLS -->|last_error, attempts < max| SELF[self_correct]
-    TOOLS -->|attempts >= max| END2([END])
-    TOOLS -->|no error| AGENT
+    SOLVE --> FORMAT[format_answer]
 
-    SELF --> AGENT
-    FORCE --> AGENT
+    FORMAT --> END1([END])
+    NOFILES --> END2([END])
+    CHITCHAT --> END3([END])
 ```
 
-### Các node
+### SolveAgent sub-graph — `agents/tabular_agent/solve_agent/graph.py`
+
+```mermaid
+flowchart TD
+    SSTART([START]) --> PROF[profile_and_ground]
+    PROF --> CODE[codegen]
+    CODE --> VC[validate_code]
+    VC --> EXEC[execute_code]
+    EXEC --> VR[validate_result]
+    VR -->|error, attempt < max_retries| CODE
+    VR -->|ok or attempt >= max| SEND([END])
+```
+
+### Các node — orchestrator
 
 | Node | Đầu vào | Đầu ra | LLM calls |
 |---|---|---|---|
-| `intent` | user message | `intent ∈ {analysis, chitchat, clarification}` | 1 (nhỏ, structured) |
+| `intent` | user message | `intent ∈ {analysis, chitchat}` | 1 (nhỏ, structured) |
 | `rewrite` | user message + history | `rewritten_query`, `hypothetical_answer`, `multi_queries` (3 LLM call **song song** qua `asyncio.gather`) | 3 |
-| `retrieval` | rewrite output | `retrieved_files: list[dict]` (qua `retrieve_fn`) | 0 (chat: pgvector cosine; batch: skip vì pre-seeded) |
-| `agent` | messages + retrieved_files | assistant message (có thể chứa `tool_calls`) | 1 (streaming) |
-| `tools` | `tool_calls` | `ToolMessage`, cập nhật `last_result` / `last_code` / `last_error` / `retrieved_files` (từ `search_tables`) | 0 |
-| `self_correct` | `last_error + last_code` | assistant fix message | 1 |
-| `force_tool` | (khi analysis mà agent không gọi tool) | inject prompt bắt buộc gọi tool | 0 |
+| `retrieval` | rewrite output | `retrieved_files: list[dict]` (qua `retrieve_fn`) | 0 (chat: ParadeDB BM25 + vector hybrid; batch: skip vì pre-seeded) |
+| `verify_coverage` | `retrieved_files` | route `solve` (nếu có file) hoặc `no_files` (short-circuit) | 0 |
+| `solve` | question + `retrieved_files` | invoke `SolveAgent.ainvoke(...)` → `last_result`, `last_code`, `last_error` | (đếm trong sub-graph) |
+| `format_answer` | question + `last_result` + `last_code` | assistant message (streaming) | 1 |
+| `no_files` | — | assistant "không tìm được file phù hợp" | 0 (template) |
+| `chitchat` | messages | assistant reply | 1 (streaming) |
 
-### State — `TabularState`
+### Các node — SolveAgent
 
-Reset per-turn qua `_fresh_turn_state()`:
-- Persistent (checkpointed): `messages`, `intent`
-- Reset mỗi turn: `rewritten_query`, `hypothetical_answer`, `multi_queries`, `retrieved_files`, `attempt`, `last_code`, `last_result`, `last_error`, `tool_guard_count`, `debug`
+| Node | Đầu vào | Đầu ra | LLM calls |
+|---|---|---|---|
+| `profile_and_ground` | `tables` (từ retrieval) | compact schema context + profile cache | 0 |
+| `codegen` | question + schema context (+ `error` nếu retry) | `code` (Pandas script) | 1 (`get_catalog_llm`, low-temp) |
+| `validate_code` | `code` | pass or `error` (AST whitelist, scoped `read_csv`, require `result`) | 0 |
+| `execute_code` | `code` | `result` hoặc `error` (sandbox exec) | 0 |
+| `validate_result` | `result` | pass hoặc `error` (`guard_result` reject None/bool/NaN/Inf/non-numeric) | 0 |
+
+Retry ≤ `max_retries` (default 2), quyết định bởi `route_after_validate_result` dựa vào `state["error"]` và `state["attempt"]`.
+
+### State
+
+- **`TabularState`** (orchestrator, `agents/tabular_agent/state.py`), reset per-turn qua `_fresh_turn_state()`:
+  - Persistent (checkpointed): `messages`, `intent`
+  - Reset mỗi turn: `rewritten_query`, `hypothetical_answer`, `multi_queries`, `retrieved_files`, `last_code`, `last_result`, `last_error`, `debug`
+- **`SolveState`** (sub-graph, `agents/tabular_agent/solve_agent/state.py`) — riêng biệt: `question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, `session_id`, …
 
 ### Retrieval contract
 
@@ -92,21 +121,40 @@ async def retrieve_fn(
 ) -> list[dict]:                # [{"csv_path", "description", "score", ...}, ...]
 ```
 
-- **Chat** (`api/deps.py::make_pgvector_retrieve_fn`):
-  1. Dedupe `queries + [hyde_text]`.
-  2. Batch embed 1 lần bằng `embed_documents`.
-  3. `asyncio.gather` N pgvector cosine searches với `fetch_k = top_k * 2`.
-  4. `rrf_merge_by_key(ranked_lists, key="csv_path", top_k=top_k)`.
-- **Batch** (`pipeline/runner.py`): `HybridRetriever.retrieve(question, top_k=5)` chạy trước graph, seed `retrieved_files` vào state → `retrieval_node` không cần gọi `retrieve_fn`.
+Two backends selectable via `RETRIEVER_BACKEND` (default `paradedb`):
+
+- **`paradedb`** (`rag/retriever/paradedb.py`): native BM25 (`pg_search` Tantivy) + pgvector cosine fused per-query via weighted RRF (BM25 0.6, vector 0.4, k=60), then `rrf_merge_by_key` across query variants. SQL core:
+  ```sql
+  WITH bm25 AS (
+    SELECT id, csv_path, description,
+           row_number() OVER (ORDER BY paradedb.score(id) DESC) AS r
+    FROM csv_catalog WHERE session_id = :sid AND doc_text @@@ :q LIMIT :fetch
+  ),
+  sem AS (
+    SELECT id, csv_path, description,
+           row_number() OVER (ORDER BY embedding <=> CAST(:emb AS vector)) AS r
+    FROM csv_catalog WHERE session_id = :sid LIMIT :fetch
+  )
+  SELECT COALESCE(bm25.csv_path, sem.csv_path), COALESCE(bm25.description, sem.description),
+         (COALESCE(0.6/(60+bm25.r),0) + COALESCE(0.4/(60+sem.r),0)) AS score
+  FROM bm25 FULL OUTER JOIN sem USING (id) ORDER BY score DESC LIMIT :top_k
+  ```
+- **`local`** (`rag/retriever/inmemory.py`): in-memory BM25 + numpy cosine, file-catalog-based. Used by `pipeline.runner` via `load_inmemory_retriever`; not supported for chat sessions.
+- **Factory** (`rag/retriever/factory.py`): `make_retrieve_fn(session_id)` dispatches based on `settings.retriever_backend`.
+- **Batch** (`pipeline/runner.py`): `InMemoryHybridRetriever.retrieve(question, top_k=5)` runs before graph, seeds `retrieved_files` → `retrieval_node` skips `retrieve_fn`.
 
 ### Tools
 
-| Tool | Chức năng | Xuất hiện trong |
-|---|---|---|
-| `profile_file(filename)` | Trả về columns + samples + hash-cached profile | Câu hỏi schema/exploration |
-| `search_tables(query)` | Lấy candidates từ `retrieve_fn` (chat) hoặc catalog (batch) → parse ngược vào `retrieved_files` | Khi cần tìm file mới trong turn |
-| `quick_solve(question, filenames)` | Profile → 1 LLM codegen → validate (whitelist import, scoped read_csv, `result` assignment) → sandbox execute → repair 1 lần nếu lỗi. Trả `{result, code, error, payload}` | Câu hỏi numeric có file rõ |
-| `execute_python(code)` | Sandbox exec trực tiếp | Câu hỏi phức tạp cần multi-step |
+**Không còn tool nào.** Orchestrator là deterministic graph; LLM chỉ đóng vai trò node (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`), không có ReAct loop.
+
+Các helper module (async function, KHÔNG phải `@tool`) trong `solve_agent/tools/`:
+
+| Helper | Chức năng |
+|---|---|
+| `profile.py::profile_file_core` | Profile CSV/XLSX + content-hash cache |
+| `grounding.py` | Build compact schema context từ profile |
+| `validation.py` | AST whitelist import (`pandas`, `numpy`) + scoped `read_csv` path + require `result` assignment |
+| `guards.py::guard_result` | Reject None / bool / NaN / Inf / non-numeric |
 
 ---
 
@@ -120,7 +168,7 @@ sequenceDiagram
     participant PROF as profile_file
     participant LLM as LLM (Gemini flash)
     participant EMB as bi-encoder<br/>(bkai-foundation-models)
-    participant PG as pgvector<br/>(csv_catalog)
+    participant PG as ParadeDB<br/>(csv_catalog: BM25 + vector)
     participant IS as file_index_status
 
     U->>API: POST file (multipart)
@@ -130,11 +178,12 @@ sequenceDiagram
     API-->>U: 202 Accepted
 
     BG->>PROF: profile CSV
-    BG->>BG: _compact_profile → JSON gọn
+    BG->>BG: build_catalog_entry(profile)<br/>→ {description, keywords, key_items}
     BG->>LLM: DESCRIBE.format(compact=...)
     LLM-->>BG: {description, keywords}
-    BG->>EMB: embed_documents([description + keywords])
-    BG->>PG: upsert(session_id, doc_id, csv_path,<br/>description, keywords, embedding[768])
+    BG->>BG: doc_text = build_index_text(entry)
+    BG->>EMB: embed_query(doc_text)
+    BG->>PG: upsert(session_id, doc_id, csv_path,<br/>description, keywords, key_items,<br/>doc_text, embedding[768])
     BG->>IS: upsert(status="ready")
 
     U->>API: GET /api/session/{sid}/files
@@ -142,7 +191,7 @@ sequenceDiagram
     API-->>U: [{filename, status, error_msg, updated_at}, ...]
 ```
 
-### Schema DB (Postgres 16 + pgvector)
+### Schema DB (Postgres 17 + ParadeDB = `pgvector` + `pg_search`)
 
 ```sql
 csv_catalog (
@@ -152,10 +201,15 @@ csv_catalog (
     csv_path     text,
     description  text,
     keywords     text[],
+    key_items    text[],                   -- parity với InMemoryHybridRetriever entry
+    doc_text     text NOT NULL,            -- build_index_text(entry): fed vào BM25 (@@@)
     embedding    vector(768),
     created_at   timestamptz,
     UNIQUE(session_id, doc_id)
 )
+-- Indexes:
+--   csv_catalog_embedding_hnsw  USING hnsw (embedding vector_cosine_ops)
+--   csv_catalog_bm25            USING bm25 (id, doc_text, session_id) WITH (key_field='id')
 
 file_index_status (
     id          serial PK,
@@ -168,15 +222,9 @@ file_index_status (
 )
 ```
 
-Cosine search:
-```sql
-SELECT csv_path, description,
-       1 - (embedding <=> :q)::float AS score
-FROM csv_catalog
-WHERE session_id = :sid
-ORDER BY embedding <=> :q
-LIMIT :top_k;
-```
+Alembic baseline (`alembic/versions/0001_baseline_paradedb.py`) tạo cả hai extension (`vector`, `pg_search`) + HNSW + BM25 index.
+
+Hybrid search SQL: xem mục 2 (`WITH bm25 AS ... sem AS ... FULL OUTER JOIN`).
 
 ### Multi-query retrieval fusion (chat)
 
@@ -198,10 +246,10 @@ flowchart LR
 
     R1 & R2 & R3 --> EMB
 
-    subgraph SEARCH["asyncio.gather N searches"]
-        S1["pgvector cosine (emb[0])"]
-        S2["pgvector cosine (emb[1])"]
-        S3["pgvector cosine (emb[k])"]
+    subgraph SEARCH["asyncio.gather N searches (per query text)"]
+        S1["ParadeDB hybrid CTE (BM25 + vector)<br/>(query[0], emb[0])"]
+        S2["ParadeDB hybrid CTE (BM25 + vector)<br/>(query[1], emb[1])"]
+        S3["ParadeDB hybrid CTE (BM25 + vector)<br/>(query[k], emb[k])"]
     end
 
     EMB --> S1 & S2 & S3
@@ -210,7 +258,7 @@ flowchart LR
     RRF --> OUT["top_k dicts với RRF score"]
 ```
 
-Chi tiết ở `src/api/deps.py:21-36`, helper fusion ở `src/rag/retriever/rrf.py::rrf_merge_by_key`.
+Chi tiết ở `src/rag/retriever/paradedb.py::ParadeDBHybridRetriever.retrieve`; dispatch backend ở `src/rag/retriever/factory.py::make_retrieve_fn`; helper fusion ở `src/rag/retriever/rrf.py::rrf_merge_by_key`.
 
 ---
 
@@ -226,9 +274,9 @@ flowchart TD
         B1 --> CAT
     end
 
-    subgraph LOAD["load_hybrid_retriever"]
+    subgraph LOAD["load_inmemory_retriever"]
         L1["catalog.json → BM25Retriever + SemanticIndex"]
-        L1 --> HR["HybridRetriever"]
+        L1 --> HR["InMemoryHybridRetriever"]
     end
 
     CAT --> LOAD
@@ -246,7 +294,7 @@ flowchart TD
 `TabularAgent.run()`:
 1. Stage các file trong `tables` vào session workspace (symlink → hardlink → copy fallback).
 2. Stage `_profiler.py` để sandbox load được.
-3. Compile inputs với `retrieved_files = tables` → graph không gọi `retrieval_node`.
+3. Compile inputs với `retrieved_files = tables` + `session_id` → graph skip `retrieval_node`, đi thẳng `verify_coverage` → `solve` → `format_answer`.
 4. `asyncio.wait_for(graph.ainvoke, timeout=agent_run_timeout_seconds)`.
 5. Cleanup workspace.
 6. Return `(last_result, last_code)`.
@@ -273,40 +321,45 @@ src/
 ├── agents/
 │   ├── base/                       # BaseAgent
 │   └── tabular_agent/
-│       ├── agent.py                # TabularAgent (run + stream)
-│       ├── graph.py                # build_graph + routing
-│       ├── node.py                 # node factories
-│       ├── state.py                # TabularState + ParsedQuery + _fresh_turn_state
-│       ├── prompt.py               # general-first + BCTC layer
+│       ├── agent.py                # TabularAgent (run + stream), instantiate SolveAgent
+│       ├── graph.py                # build_graph + route_after_intent / route_after_verify_coverage
+│       ├── node.py                 # intent, rewrite, retrieval, verify_coverage, solve, format_answer, chitchat, no_files
+│       ├── state.py                # TabularState + _fresh_turn_state
+│       ├── prompt.py               # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
 │       ├── helpers.py
-│       └── tools/
-│           ├── registry.py         # make_tools
-│           ├── profile.py          # profile_file
-│           ├── search.py           # search_tables
-│           └── quick_solve/
-│               ├── quick_solve.py  # main tool
-│               ├── grounding.py    # candidate schema context
-│               ├── guards.py       # numeric result validation
-│               └── validation.py   # AST-based code check
+│       └── solve_agent/            # Compiled sub-graph invoked from orchestrator's `solve` node
+│           ├── agent.py            # SolveAgent(BaseAgent) — get_catalog_llm (low-temp)
+│           ├── graph.py            # build_solve_graph (max_retries=2)
+│           ├── node.py             # profile_and_ground, codegen, validate_code, execute_code, validate_result
+│           ├── state.py            # SolveState TypedDict
+│           ├── prompt.py           # get_codegen_system + GENERAL_DATA_RULES (+ optional BCTC)
+│           └── tools/              # helpers (async functions, KHÔNG phải @tool)
+│               ├── profile.py     # profile_file_core (content-hash cache)
+│               ├── grounding.py   # compact schema context
+│               ├── validation.py  # AST whitelist + scoped read_csv + require `result`
+│               └── guards.py      # guard_result
 │
 ├── rag/
-│   ├── catalog/                    # bctc.py, general.py, prompt.py (DESCRIBE)
+│   ├── catalog/                    # bctc.py, general.py (build_catalog_entry + build_index_text), prompt.py (DESCRIBE)
 │   ├── parser/                     # llm_parser.py (ParsedQuery)
 │   └── retriever/
-│       ├── bm25.py                 # BM25Retriever
+│       ├── bm25.py                 # BM25Retriever (in-memory)
 │       ├── semantic.py             # SemanticIndex + get_embeddings
-│       ├── hybrid.py               # HybridRetriever (RRF over BM25 + semantic)
+│       ├── inmemory.py             # InMemoryHybridRetriever (RRF over BM25 + semantic) — batch
+│       ├── paradedb.py             # ParadeDBHybridRetriever (native BM25 + vector CTE) — chat
+│       ├── factory.py              # make_retrieve_fn(session_id) — dispatch theo RETRIEVER_BACKEND
+│       ├── sql/hybrid_search.sql   # CTE weighted RRF query, load qua Path.read_text
 │       └── rrf.py                  # rrf_fuse + rrf_merge_by_key
 │
 ├── db/
-│   ├── models.py                   # CsvCatalog, FileIndexStatus
+│   ├── models.py                   # CsvCatalog (doc_text, key_items, embedding), FileIndexStatus
 │   ├── engine.py                   # AsyncEngine + AsyncSessionLocal
-│   ├── catalog_store.py            # upsert / search / delete_session
+│   ├── catalog_store.py            # upsert / delete_session (search() removed — hybrid SQL sống trong paradedb.py)
 │   └── index_status_store.py       # upsert_status / list_for_session / delete_session
 │
 ├── api/
 │   ├── server.py                   # FastAPI app + AsyncSqliteSaver
-│   ├── deps.py                     # make_pgvector_retrieve_fn (multi-query + HyDE + RRF)
+│   ├── deps.py                     # get_or_create_agent — inject retrieve_fn từ factory
 │   ├── openai_adapter.py
 │   └── routers/
 │       ├── ui.py                   # /
@@ -322,8 +375,8 @@ src/
 ├── schemas/retrieval.py            # RetrievedTable, ParsedQuery dataclasses
 └── config.py                       # pydantic settings
 
-alembic/versions/                   # 0001_create_csv_catalog, 0002_add_file_index_status
-docker-compose.yml                  # postgres + pgvector
+alembic/versions/                   # 0001_baseline_paradedb (vector + pg_search + HNSW + BM25 index)
+docker-compose.yml                  # paradedb/paradedb:latest-pg17
 ```
 
 ---
@@ -340,13 +393,12 @@ tests/
 │   │   ├── test_catalog_prompt.py    # P0 guard: DESCRIBE.format() không KeyError
 │   │   └── test_compact_profile.py   # _compact_profile / _key_items_from_profile / _llm_describe
 │   ├── agent/
-│   │   ├── test_state.py
-│   │   ├── test_prompt.py
-│   │   ├── test_routing.py           # route_after_tools, search_tables parsing
-│   │   └── test_graph.py             # TabularAgent instantiation + graph nodes
+│   │   ├── test_state.py             # _fresh_turn_state (reset scratch fields)
+│   │   ├── test_prompt.py            # FORMAT_ANSWER_PROMPT / NO_FILES_ANSWER / CHITCHAT_SYSTEM_PROMPT
+│   │   ├── test_routing.py           # route_after_intent, route_after_verify_coverage, route_after_validate_result
+│   │   └── test_graph.py             # TabularAgent instantiation + orchestrator + SolveAgent sub-graph nodes
 │   ├── tools/
 │   │   ├── test_sandbox.py           # stage_workspace_file + execute_python
-│   │   ├── test_quick_solve.py
 │   │   └── test_profiler_cache.py    # content-hash cross-session cache
 │   ├── llm/test_factory_routing.py
 │   └── db/
@@ -376,7 +428,7 @@ Chạy default (không cần Postgres/LLM): `pytest tests -q --ignore=tests/live
 | Chat retrieval bỏ phí `rewritten_query` + `multi_queries` (chỉ dùng HyDE 1-shot) | `api/deps.py` | Đã rewrite thành multi-query + HyDE + RRF fusion (chi tiết mục 3) |
 | Sandbox exec timeout / crash làm state stuck | `tools/sandbox.py`, graph | Timeout ở sandbox + `asyncio.wait_for` ở `run()` + deadline-per-iteration ở `stream()` |
 | Per-turn state carry qua checkpointer làm câu sau lộn với câu trước | chat `.stream()` | `_fresh_turn_state()` reset scratch fields mỗi turn; `messages` giữ qua `thread_id` |
-| Batch pre-seed `retrieved_files` bỏ qua rewrite/HyDE | `pipeline/runner.py` | Đã chấp nhận trade-off giữ eval baseline; option unify: inject `retrieve_fn = HybridRetriever.retrieve` khi cần |
+| Batch pre-seed `retrieved_files` bỏ qua rewrite/HyDE | `pipeline/runner.py` | Đã chấp nhận trade-off giữ eval baseline; option unify: inject `retrieve_fn = InMemoryHybridRetriever.retrieve` khi cần |
 | Path traversal qua filename upload | `api/sessions.py`, `tools/sandbox.py` | `SAFE_FILENAME` + `SAFE_SESSION_ID` regex + `Path.resolve()` scope check |
-| pgvector thiếu ANN index → sequential scan khi scale | `csv_catalog.embedding` | Chưa xử lý (roadmap ở `docs/RAG_GAPS.md::GAP 3`) |
-| Storage drift giữa `catalog.json` (batch) và pgvector (chat) | `rag/catalog/*` vs `db/catalog_store` | Chấp nhận trong giai đoạn refactor; unify sau khi có data thi thật |
+| Vector search sequential scan khi scale | `csv_catalog.embedding` | Đã tạo HNSW `vector_cosine_ops` + BM25 index trong `0001_baseline_paradedb` |
+| Storage drift giữa `catalog.json` (batch) và Postgres (chat) | `rag/catalog/*` vs `db/catalog_store` | Phase 1 đã unify: cả hai flow đều gọi `build_catalog_entry` + `build_index_text` từ `rag/catalog/general.py` |

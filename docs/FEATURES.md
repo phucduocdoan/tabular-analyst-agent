@@ -5,6 +5,27 @@
 
 ---
 
+## Cập nhật kiến trúc (2026-07-24)
+
+Bản build order gốc dưới đây (F-00 → F-61) được lập kế hoạch theo pipeline **thẳng** (parser → retriever → generator → executor → self-healing). Sau refactor 2026-07-24, các feature sau đã được hợp nhất vào một compiled LangGraph:
+
+| Feature gốc | Trạng thái hiện tại |
+|---|---|
+| F-10 Query Parser | ✅ Node `intent` (structured output) + `rewrite` (multi-query + HyDE, 3 LLM song song) |
+| F-11 BM25 Retriever | ✅ `rag/retriever/bm25.py` (batch) |
+| F-30 Embedder | ✅ `rag/catalog` (`build_catalog_entry` + `build_index_text`) + ParadeDB (pgvector + pg_search, chat) |
+| F-31 Hybrid Retriever | ✅ `InMemoryHybridRetriever` (BM25 + semantic + RRF) — batch; chat dùng `ParadeDBHybridRetriever` (native BM25 `@@@` + vector cosine, weighted RRF per query + RRF fuse across queries). Dispatch qua `rag/retriever/factory.py::make_retrieve_fn` theo `RETRIEVER_BACKEND` |
+| F-21 Code Generator | ✅ Node `codegen` trong **SolveAgent** sub-graph |
+| F-22 Sandbox Executor | ✅ Node `execute_code` + `tools/sandbox.py` |
+| F-40 Self-Healing Executor | ✅ Retry loop deterministic trong SolveAgent (`route_after_validate_result`, max 2) — **không còn** dùng ReAct tool loop |
+| F-50 Output Formatter | ✅ Node `format_answer` + batch runner |
+| F-51 Batch Runner | ✅ `pipeline/runner.py` |
+| F-61 Chatbot UI | ✅ `api/routers/chat.py` SSE + `static/index.html` |
+
+Chi tiết kiến trúc mới xem `docs/ARCHITECTURE.md`; lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
+
+---
+
 ## Bối cảnh thời gian
 
 | Mốc | Ngày | Ý nghĩa |

@@ -5,7 +5,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    google_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
 
     vllm_base_url: str = "http://localhost:8989/v1"
@@ -16,6 +15,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb"
 
     schema_mode: Literal["bctc", "general"] = "general"
+    retriever_backend: Literal["local", "paradedb"] = "paradedb"
 
     execution_backend: Literal["local", "docker"] = "local"
     sandbox_image: str = "data-chat-sandbox:latest"
