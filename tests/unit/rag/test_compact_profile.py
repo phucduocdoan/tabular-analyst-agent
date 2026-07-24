@@ -4,7 +4,13 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock
 
-from rag.catalog.general import _compact_profile, _key_items_from_profile, _llm_describe
+from rag.catalog.general import (
+    _compact_profile,
+    _key_items_from_profile,
+    _llm_describe,
+    build_catalog_entry,
+    build_index_text,
+)
 
 
 def _make_profile(columns: list[dict], filename: str = "orders.csv") -> str:
@@ -82,3 +88,38 @@ def test_llm_describe_falls_back_on_bad_json():
     desc, keywords = _llm_describe("compact", model)
     assert desc == "not json at all"
     assert keywords == []
+
+
+def test_build_catalog_entry_appends_column_names_to_keywords():
+    profile = _make_profile([
+        {"name": "họ_tên", "dtype": "string", "examples": ["Sơn", "Hà"]},
+        {"name": "ngày_sinh", "dtype": "date", "examples": ["1990-01-01"]},
+    ])
+    model = MagicMock()
+    model.invoke.return_value = MagicMock(content=json.dumps({
+        "description": "Danh sách nhân viên",
+        "keywords": ["nhân viên"],
+    }))
+    entry = build_catalog_entry(profile, model)
+    assert entry["description"] == "Danh sách nhân viên"
+    assert "họ_tên" in entry["keywords"]
+    assert "ngày_sinh" in entry["keywords"]
+    assert "nhân viên" in entry["keywords"]
+    assert "Sơn" in entry["key_items"]
+
+
+def test_build_index_text_includes_all_signals():
+    entry = {
+        "description": "Danh sách nhân viên",
+        "keywords": ["họ_tên", "ngày_sinh"],
+        "key_items": ["Sơn", "Hà"],
+    }
+    text = build_index_text(entry)
+    assert "Danh sách nhân viên" in text
+    assert "họ_tên" in text
+    assert "Sơn" in text
+
+
+def test_build_index_text_skips_empty_parts():
+    entry = {"description": "only desc", "keywords": [], "key_items": []}
+    assert build_index_text(entry) == "only desc"
