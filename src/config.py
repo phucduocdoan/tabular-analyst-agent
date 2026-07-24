@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     schema_mode: Literal["bctc", "general"] = "general"
     retriever_backend: Literal["local", "paradedb"] = "paradedb"
+    retrieval_fallback_max_files: int = 5
 
     execution_backend: Literal["local", "docker"] = "local"
     sandbox_image: str = "data-chat-sandbox:latest"

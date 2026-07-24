@@ -54,27 +54,52 @@ INTENT_PROMPT = """Phân loại câu hỏi của user vào 1 trong 3 loại:
 
 Trả về đúng 1 từ: analysis, chitchat, hoặc clarification. Không giải thích."""
 
-REWRITE_PROMPT = """Viết lại câu hỏi sau thành query ngắn gọn tối ưu cho tìm kiếm trong catalog file CSV.
-Yêu cầu:
-- Trích xuất entity chính: tên cột, loại dữ liệu, domain nghiệp vụ
-- Tối đa 15 từ, không có dấu câu thừa
+REWRITE_PROMPT = """Viết lại câu hỏi thành query để tìm FILE trong catalog CSV (khớp tên file, mô tả, keywords). KHÔNG phải tìm dòng dữ liệu.
+
+Phân biệt 2 loại giá trị:
+- GIỮ (catalog-level, có thể xuất hiện trong tên file / mô tả / keywords):
+  mã công ty/ticker (VNM, HPG…), năm, loại báo cáo (bcdk/kqkd/lctt/tm), loại bảng, tên cột, khái niệm domain.
+- BỎ (row-level, chỉ dùng để lọc DÒNG sau khi có file — đó là việc của code):
+  tên riêng người, số CMND/CCCD, mã giao dịch, ngày/tháng cụ thể trong dữ liệu, giá trị lọc bất kỳ.
+
+Yêu cầu: <=15 từ, không dấu câu thừa.
+
+Ví dụ:
+- "doanh thu VNM 2023" → "VNM 2023 doanh thu kết quả kinh doanh"
+- "ROE HPG 2022 vs 2023" → "HPG 2022 2023 ROE bảng cân đối kết quả kinh doanh"
+- "có ai tên Sơn không" → "danh sách khách hàng họ tên"           (bỏ "Sơn": filter row)
+- "OCR sai mặt trước CMND hôm 12/3" → "kết quả OCR mặt trước CMND" (bỏ "12/3": filter row)
 
 Câu hỏi gốc: {question}
 
 Trả về chỉ query đã viết lại, không có gì thêm."""
 
-MULTI_QUERY_PROMPT = """Sinh 3 cách diễn đạt khác nhau cho câu hỏi sau, mỗi cách dùng từ ngữ/góc nhìn khác.
-Mục đích: tìm kiếm trong catalog file CSV — mỗi variant cần ngắn gọn, chứa từ khóa domain.
+MULTI_QUERY_PROMPT = """Sinh 3 cách diễn đạt khác nhau cho câu hỏi sau để tìm FILE trong catalog CSV.
+
+Cùng nguyên tắc: GIỮ mã công ty/năm/loại báo cáo/tên cột/khái niệm domain; BỎ giá trị lọc dòng (tên người, ID, ngày cụ thể).
+Mỗi variant <=15 từ, khác góc nhìn hoặc từ đồng nghĩa.
+
+Ví dụ với "doanh thu VNM 2023":
+["VNM 2023 doanh thu kết quả kinh doanh", "báo cáo KQKD Vinamilk năm 2023", "revenue Vinamilk 2023 income statement"]
+
+Ví dụ với "có ai tên Sơn không":
+["danh sách khách hàng cột họ tên", "bảng người dùng thông tin cá nhân", "table chứa cột name họ tên"]
 
 Câu hỏi gốc: {question}
 
-Trả về JSON array gồm 3 string, không có gì thêm. Ví dụ: ["query 1", "query 2", "query 3"]"""
+Trả về JSON array gồm 3 string, không có gì thêm."""
 
-HYDE_PROMPT = """Sinh một đoạn văn bản ngắn (2-4 câu) mô tả dữ liệu CSV mẫu hoặc câu trả lời giả định cho câu hỏi sau. Mục đích: dùng để tìm kiếm embedding — cần chứa từ khóa domain, tên cột, và loại giá trị có thể có.
+HYDE_PROMPT = """Sinh một đoạn văn bản ngắn (2-4 câu) mô tả FILE CSV giả định có thể trả lời câu hỏi — như một mục trong catalog.
+
+Yêu cầu:
+- Nêu tên bảng/loại báo cáo, các cột chính (tên + ý nghĩa), domain
+- GIỮ giá trị catalog-level nếu có trong câu hỏi (mã công ty, năm, loại báo cáo)
+- KHÔNG chứa giá trị row-level (tên riêng, ID, ngày cụ thể) — chỉ nêu KIỂU giá trị cột có thể chứa
+- Viết như mô tả catalog, không phải câu trả lời có số liệu
 
 Câu hỏi: {question}
 
-Trả về chỉ đoạn văn bản giả định, không có gì thêm."""
+Trả về chỉ đoạn văn bản mô tả file, không có gì thêm."""
 
 FORMAT_ANSWER_PROMPT = """Bạn là trợ lý phân tích dữ liệu. Dựa vào câu hỏi và kết quả tính toán bên dưới, viết câu trả lời tiếng Việt tự nhiên, ngắn gọn.
 
@@ -90,8 +115,9 @@ Yêu cầu:
 - Không dùng markdown."""
 
 NO_FILES_ANSWER = (
-    "Mình chưa tìm được file dữ liệu phù hợp với câu hỏi. "
-    "Bạn có thể mô tả rõ hơn (tên bảng, cột, khoảng thời gian) hoặc kiểm tra lại catalog dữ liệu."
+    "Mình chưa xác định được file dữ liệu phù hợp với câu hỏi. "
+    "Bạn có thể nêu rõ hơn tên bảng/loại báo cáo, mã công ty, năm hoặc tên cột liên quan "
+    "để mình khoanh vùng đúng file."
 )
 
 SOLVE_FAILED_ANSWER = (

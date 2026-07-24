@@ -71,7 +71,7 @@ def make_rewrite_node(model) -> Callable:
     return rewrite_node
 
 
-def make_retrieval_node(retrieve_fn) -> Callable:
+def make_retrieval_node(retrieve_fn, list_files_fn=None) -> Callable:
     async def retrieval_node(state: TabularState) -> dict:
         if state.get("retrieved_files"):
             return {}
@@ -79,11 +79,16 @@ def make_retrieval_node(retrieve_fn) -> Callable:
         if q := state.get("rewritten_query"):
             queries.append(q)
         queries.extend(state.get("multi_queries") or [])
-        if not queries:
-            return {}
         hyde_text = state.get("hypothetical_answer")
-        results = await retrieve_fn(queries, hyde_text, 5)
-        return {"retrieved_files": results}
+        results = await retrieve_fn(queries, hyde_text, 5) if queries else []
+        fallback_used = False
+        if not results and list_files_fn is not None:
+            results = list_files_fn() or []
+            fallback_used = bool(results)
+        return {
+            "retrieved_files": results,
+            "debug": {"retrieval_fallback": fallback_used} if fallback_used else {},
+        }
     return retrieval_node
 
 
