@@ -6,8 +6,7 @@ CODEGEN_SYSTEM_PROMPT = """Bạn chỉ sinh raw Python code để chạy trong s
 Không markdown, không giải thích, không code fence.
 Luôn import pandas as pd nếu đọc CSV/XLSX.
 Chỉ đọc các file trong danh sách context.
-Gán đáp án số cuối cùng vào biến result và print(result).
-Nếu câu hỏi yêu cầu so sánh, cao hơn/thấp hơn, ai/người nào/công ty nào, hãy print thêm tên đối tượng và các giá trị thành phần liên quan trước khi print(result). result vẫn là số chính cần chấm điểm, ví dụ chênh lệch hoặc tỉ lệ.
+Gán đáp án cuối cùng vào biến `result`. `result` có thể là số, boolean, chuỗi, danh sách, hoặc dict tuỳ câu hỏi (VD: số cho tổng/tỉ lệ, boolean cho câu có/không, danh sách cho câu ai/những dòng nào). Luôn `print(result)` cuối cùng, và print thêm bằng chứng (tên đối tượng, giá trị thành phần) TRƯỚC dòng print(result).
 
 Quy tắc dữ liệu:
 {general_rules}

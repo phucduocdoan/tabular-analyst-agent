@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agents.tabular_agent.helpers import compact_messages
 from agents.tabular_agent.prompt import get_data_rules, get_parser_prompt
-from agents.tabular_agent.solve_agent.prompt import get_codegen_system
+from agents.tabular_agent.pandas_solver.prompt import get_codegen_system
 
 
 def test_codegen_prompt_injects_domain_rules_only_for_bctc():

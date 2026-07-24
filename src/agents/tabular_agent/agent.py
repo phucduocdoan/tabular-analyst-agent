@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 from agents.base.agent import BaseAgent
 from agents.tabular_agent.graph import build_graph
 from agents.tabular_agent.node import make_retrieval_node
-from agents.tabular_agent.solve_agent import SolveAgent
+from agents.tabular_agent.pandas_solver import PandasSolver
 from agents.tabular_agent.state import TabularState
 from config import settings
 from llm.factory import get_chat_model
@@ -29,6 +29,8 @@ def _fresh_turn_state() -> dict[str, Any]:
         "last_result": None,
         "last_code": None,
         "last_error": None,
+        "last_evidence": "",
+        "last_source_files": [],
         "rewritten_query": "",
         "hypothetical_answer": "",
         "multi_queries": [],
@@ -51,7 +53,7 @@ class TabularAgent(BaseAgent):
         self._retrieve_fn = retrieve_fn
         self._list_files_fn = list_files_fn or self._default_list_workspace_files
         self._profile_cache: dict[str, str] = {}
-        self._solve_agent = SolveAgent(profile_cache=self._profile_cache)
+        self._solver = PandasSolver(profile_cache=self._profile_cache)
 
         model = get_chat_model()
         super().__init__(model=model, tools=[], checkpointer=checkpointer)
@@ -73,7 +75,7 @@ class TabularAgent(BaseAgent):
         retrieval_node = make_retrieval_node(retrieve_fn, list_files_fn=self._list_files_fn)
         return build_graph(
             model=self._model,
-            solve_agent=self._solve_agent,
+            solver=self._solver,
             retrieval_node=retrieval_node,
             schema_mode=self._schema_mode,
             checkpointer=self._checkpointer,

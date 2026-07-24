@@ -15,9 +15,9 @@ Bản build order gốc dưới đây (F-00 → F-61) được lập kế hoạc
 | F-11 BM25 Retriever | ✅ `rag/retriever/bm25.py` (batch) |
 | F-30 Embedder | ✅ `rag/catalog` (`build_catalog_entry` + `build_index_text`) + ParadeDB (pgvector + pg_search, chat) |
 | F-31 Hybrid Retriever | ✅ `InMemoryHybridRetriever` (BM25 + semantic + RRF) — batch; chat dùng `ParadeDBHybridRetriever` (native BM25 `@@@` + vector cosine, weighted RRF per query + RRF fuse across queries). Dispatch qua `rag/retriever/factory.py::make_retrieve_fn` theo `RETRIEVER_BACKEND` |
-| F-21 Code Generator | ✅ Node `codegen` trong **SolveAgent** sub-graph |
+| F-21 Code Generator | ✅ Node `codegen` trong **PandasSolver** sub-graph |
 | F-22 Sandbox Executor | ✅ Node `execute_code` + `tools/sandbox.py` |
-| F-40 Self-Healing Executor | ✅ Retry loop deterministic trong SolveAgent (`route_after_validate_result`, max 2) — **không còn** dùng ReAct tool loop |
+| F-40 Self-Healing Executor | ✅ Retry loop deterministic trong PandasSolver (`route_after_validate_result`, max 2) — **không còn** dùng ReAct tool loop |
 | F-50 Output Formatter | ✅ Node `format_answer` + batch runner |
 | F-51 Batch Runner | ✅ `pipeline/runner.py` |
 | F-61 Chatbot UI | ✅ `api/routers/chat.py` SSE + `static/index.html` |

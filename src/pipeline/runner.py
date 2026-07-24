@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from agents.tabular_agent.agent import TabularAgent
+from config import settings
 from rag.retriever.inmemory import load_inmemory_retriever
 
 RUNS_DIR = Path("runs")
@@ -61,7 +62,7 @@ async def run_batch(
             qid = item["id"]
             question = item["question"]
 
-            tables = retriever.retrieve(question, top_k=5)
+            tables = retriever.retrieve(question, top_k=settings.retrieval_top_k)
 
             relevant_docs = [t.doc_id for t in tables]
             relevant_tables = [f"{t.doc_id}|0" for t in tables]

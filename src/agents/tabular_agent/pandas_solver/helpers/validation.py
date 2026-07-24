@@ -23,10 +23,10 @@ _DANGEROUS_CALLS = {
     "open",
 }
 _DANGEROUS_ATTRS = {
+    # Primary defense is the pandas/numpy-only import allowlist + literal-path
+    # check for read_csv/read_excel/ExcelFile. Only unambiguous OS calls here.
     "popen",
     "remove",
-    "rename",
-    "replace",
     "rmdir",
     "run",
     "system",

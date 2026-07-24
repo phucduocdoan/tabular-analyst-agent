@@ -16,7 +16,7 @@ def _profile_payload(profile: dict) -> str:
 
 def test_profile_file_uses_cross_session_file_hash_cache(tmp_path, monkeypatch):
     from config import settings
-    from agents.tabular_agent.solve_agent.tools.profile import profile_file_core
+    from agents.tabular_agent.pandas_solver.helpers.profile import profile_file_core
     from tools.sandbox import session_dir
 
     monkeypatch.setattr(settings, "workspace_root", tmp_path / "workspaces")
@@ -36,7 +36,7 @@ def test_profile_file_uses_cross_session_file_hash_cache(tmp_path, monkeypatch):
     async def run_cache_check():
         profile_cache: dict[str, str] = {}
         with patch(
-            "agents.tabular_agent.solve_agent.tools.profile.execute_python_code",
+            "agents.tabular_agent.pandas_solver.helpers.profile.execute_python_code",
             new_callable=AsyncMock,
         ) as execute:
             execute.return_value = payload
@@ -53,7 +53,7 @@ def test_profile_file_uses_cross_session_file_hash_cache(tmp_path, monkeypatch):
 
 def test_profile_file_reprofiles_same_path_when_file_content_changes(tmp_path, monkeypatch):
     from config import settings
-    from agents.tabular_agent.solve_agent.tools.profile import profile_file_core
+    from agents.tabular_agent.pandas_solver.helpers.profile import profile_file_core
     from tools.sandbox import session_dir
 
     monkeypatch.setattr(settings, "workspace_root", tmp_path / "workspaces")
@@ -70,7 +70,7 @@ def test_profile_file_reprofiles_same_path_when_file_content_changes(tmp_path, m
 
     async def run_cache_check():
         with patch(
-            "agents.tabular_agent.solve_agent.tools.profile.execute_python_code",
+            "agents.tabular_agent.pandas_solver.helpers.profile.execute_python_code",
             new_callable=AsyncMock,
         ) as execute:
             execute.side_effect = [first_payload, second_payload]
@@ -98,7 +98,7 @@ def test_profile_file_reprofiles_same_path_when_file_content_changes(tmp_path, m
 
 
 def test_format_profile_summaries_includes_header_and_filters_files():
-    from agents.tabular_agent.solve_agent.tools.profile import format_profile_summaries
+    from agents.tabular_agent.pandas_solver.helpers.profile import format_profile_summaries
 
     cache = {
         "general:sha256:abc:data/a.csv": _profile_payload({
@@ -133,7 +133,7 @@ def test_format_profile_summaries_includes_header_and_filters_files():
 
 def test_execute_python_requires_profile_for_table_reads(tmp_path, monkeypatch):
     from config import settings
-    from agents.tabular_agent.solve_agent.tools.profile import has_current_profile_cache
+    from agents.tabular_agent.pandas_solver.helpers.profile import has_current_profile_cache
     from tools.sandbox import session_dir
     import ast
     import json as _json
@@ -173,7 +173,7 @@ def test_execute_python_requires_profile_for_table_reads(tmp_path, monkeypatch):
 
 def test_execute_python_allows_profiled_table_reads(tmp_path, monkeypatch):
     from config import settings
-    from agents.tabular_agent.solve_agent.tools.profile import (
+    from agents.tabular_agent.pandas_solver.helpers.profile import (
         has_current_profile_cache,
         profile_file_core,
     )
@@ -207,7 +207,7 @@ def test_execute_python_allows_profiled_table_reads(tmp_path, monkeypatch):
         profile_cache: dict[str, str] = {}
 
         with patch(
-            "agents.tabular_agent.solve_agent.tools.profile.execute_python_code",
+            "agents.tabular_agent.pandas_solver.helpers.profile.execute_python_code",
             new_callable=AsyncMock,
         ) as profile_execute, patch(
             "tools.sandbox.execute_python_code",

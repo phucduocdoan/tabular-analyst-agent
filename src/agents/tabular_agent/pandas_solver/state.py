@@ -17,6 +17,7 @@ class SolveState(TypedDict, total=False):
     context_text: str
     allowed_paths: list[str]
     profile_errors: list[str]
+    has_any_profile: bool
 
     # code loop
     code: str | None
@@ -24,5 +25,9 @@ class SolveState(TypedDict, total=False):
     error: str | None
     payload: dict | None
     result: Any
+
+    # evidence lifted from sandbox stdout
+    evidence: str
+    source_files: list[str]
 
     debug: Annotated[dict[str, Any], _merge_debug]

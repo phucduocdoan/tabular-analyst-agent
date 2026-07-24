@@ -4,15 +4,24 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from config import settings
+
 
 @dataclass(frozen=True)
 class GuardResult:
     ok: bool
     result: Any = None
     error: str | None = None
+    evidence: str = ""
 
 
 _ACCEPTED_TYPES = (int, float, str, list, dict, tuple)
+
+
+def _extract_evidence(payload: dict) -> str:
+    raw = str(payload.get("stdout") or "").strip()
+    limit = settings.max_execute_python_stdout_chars
+    return raw[:limit] if limit > 0 else raw
 
 
 def guard_result(payload: dict | None) -> GuardResult:
@@ -24,7 +33,6 @@ def guard_result(payload: dict | None) -> GuardResult:
       - missing `result` assignment
       - explicit None
       - NaN / Inf for numeric values
-      - bool (subtype of int; usually reflects a wrong answer type)
     """
     if not payload:
         return GuardResult(False, error="result_guard_failed: unparseable_execute_payload")
@@ -37,13 +45,19 @@ def guard_result(payload: dict | None) -> GuardResult:
         return GuardResult(False, error="result_guard_failed: missing_result")
 
     value: Any = payload.get("result")
-    if value is None or isinstance(value, bool):
+    if value is None:
         return GuardResult(False, error=f"result_guard_failed: unsupported_result_type: {type(value).__name__}")
+
+    evidence = _extract_evidence(payload)
+
+    # bool must be checked before int (isinstance(True, int) is True)
+    if isinstance(value, bool):
+        return GuardResult(True, result=value, evidence=evidence)
 
     if isinstance(value, (int, float)):
         if not math.isfinite(float(value)):
             return GuardResult(False, error="result_guard_failed: nan_or_inf")
-        return GuardResult(True, result=value)
+        return GuardResult(True, result=value, evidence=evidence)
 
     if isinstance(value, str):
         text = value.strip()
@@ -51,12 +65,12 @@ def guard_result(payload: dict | None) -> GuardResult:
         try:
             numeric = float(cleaned)
         except ValueError:
-            return GuardResult(True, result=text)
+            return GuardResult(True, result=text, evidence=evidence)
         if not math.isfinite(numeric):
             return GuardResult(False, error="result_guard_failed: nan_or_inf")
-        return GuardResult(True, result=numeric)
+        return GuardResult(True, result=numeric, evidence=evidence)
 
     if isinstance(value, _ACCEPTED_TYPES):
-        return GuardResult(True, result=value)
+        return GuardResult(True, result=value, evidence=evidence)
 
     return GuardResult(False, error=f"result_guard_failed: unsupported_result_type: {type(value).__name__}")
