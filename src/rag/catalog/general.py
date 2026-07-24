@@ -60,6 +60,29 @@ def _llm_describe(compact: str, model) -> tuple[str, list[str]]:
         return text[:200], []
 
 
+def build_catalog_entry(profile_json: str, model) -> dict:
+    """Shared preprocessing: profile → {description, keywords (+ column names), key_items}."""
+    compact = _compact_profile(profile_json)
+    key_items = _key_items_from_profile(profile_json)
+    description, keywords = _llm_describe(compact, model)
+    try:
+        col_names = [c["name"] for c in json.loads(compact).get("columns", [])]
+    except Exception:
+        col_names = []
+    keywords = list(dict.fromkeys(keywords + col_names))
+    return {"description": description, "keywords": keywords, "key_items": key_items}
+
+
+def build_index_text(entry: dict) -> str:
+    """Canonical text used for both semantic embedding and lexical (BM25) indexing."""
+    parts = [
+        entry.get("description", ""),
+        " ".join(entry.get("keywords", [])),
+        " ".join(entry.get("key_items", [])),
+    ]
+    return " ".join(p for p in parts if p)
+
+
 class GeneralCatalogBuilder:
     def __init__(self) -> None:
         self._profiler = WorkbookProfiler()
@@ -91,18 +114,8 @@ class GeneralCatalogBuilder:
             print(f"  [profile] {fpath.name} ...", end=" ", flush=True)
             try:
                 profile_json = self._profiler.profile(str(fpath))
-                compact = _compact_profile(profile_json)
-                key_items = _key_items_from_profile(profile_json)
-                description, keywords = _llm_describe(compact, self._model)
-                col_names = [c["name"] for c in json.loads(compact).get("columns", [])]
-                keywords = list(dict.fromkeys(keywords + col_names))
-                catalog.append({
-                    "doc_id": fpath.stem,
-                    "csv_path": rel,
-                    "description": description,
-                    "keywords": keywords,
-                    "key_items": key_items,
-                })
+                entry = build_catalog_entry(profile_json, self._model)
+                catalog.append({"doc_id": fpath.stem, "csv_path": rel, **entry})
                 print("ok")
             except Exception as exc:
                 print(f"error: {exc}")
