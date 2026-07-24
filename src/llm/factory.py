@@ -12,7 +12,6 @@ from config import settings
 def get_chat_model() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
         model=settings.gemini_model,
-        google_api_key=settings.google_api_key,
     )
 
 
@@ -21,7 +20,6 @@ def get_catalog_llm() -> ChatGoogleGenerativeAI:
     """Low-temperature model for catalog description generation."""
     return ChatGoogleGenerativeAI(
         model=settings.gemini_model,
-        google_api_key=settings.google_api_key,
         temperature=0,
     )
 

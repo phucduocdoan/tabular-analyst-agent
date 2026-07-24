@@ -19,6 +19,8 @@ class CsvCatalog(Base):
     csv_path: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text, default="")
     keywords: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    key_items: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    doc_text: Mapped[str] = mapped_column(Text, default="")
     embedding: Mapped[list[float]] = mapped_column(Vector(768))
     created_at: Mapped[datetime.datetime] = mapped_column(server_default=func.now())
 

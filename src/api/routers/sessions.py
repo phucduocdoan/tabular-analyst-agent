@@ -14,12 +14,12 @@ from api.deps import (
     ALLOWED_EXTENSIONS,
     SAFE_FILENAME,
     SAFE_SESSION_ID,
-    make_pgvector_retrieve_fn,
 )
+from rag.retriever.factory import make_retrieve_fn
 from config import settings
 from db import catalog_store, index_status_store
 from llm.factory import get_catalog_llm
-from rag.catalog.general import _compact_profile, _llm_describe
+from rag.catalog.general import build_catalog_entry, build_index_text
 from rag.retriever.semantic import get_embeddings
 from tools.profiler import WorkbookProfiler
 from tools.sandbox import session_dir
@@ -56,7 +56,7 @@ async def create_session(req: Request) -> dict[str, str]:
     req.app.state.agents[session_id] = TabularAgent(
         session_id=session_id,
         checkpointer=req.app.state.checkpointer,
-        retrieve_fn=make_pgvector_retrieve_fn(session_id),
+        retrieve_fn=make_retrieve_fn(session_id),
     )
     return {"session_id": session_id}
 
@@ -97,14 +97,18 @@ async def _index_file(session_id: str, file_path: Path) -> None:
 
     try:
         profile_json = WorkbookProfiler().profile(str(file_path))
-        compact = _compact_profile(profile_json)
         llm = get_catalog_llm()
-        description, keywords = await asyncio.get_event_loop().run_in_executor(
-            None, _llm_describe, compact, llm
+        entry = await asyncio.get_event_loop().run_in_executor(
+            None, build_catalog_entry, profile_json, llm
         )
-        embedding = get_embeddings().embed_query(description + " " + " ".join(keywords))
+        doc_text = build_index_text(entry)
+        embedding = get_embeddings().embed_query(doc_text)
         csv_path = f"data/{filename}"
-        await catalog_store.upsert(session_id, filename, csv_path, description, keywords, embedding)
+        await catalog_store.upsert(
+            session_id, filename, csv_path,
+            entry["description"], entry["keywords"], entry["key_items"],
+            doc_text, embedding,
+        )
         await index_status_store.upsert_status(session_id, filename, "ready")
     except Exception as exc:
         logger.warning(

@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from agents.tabular_agent.agent import TabularAgent
-from rag.retriever.hybrid import load_hybrid_retriever
+from rag.retriever.inmemory import load_inmemory_retriever
 
 RUNS_DIR = Path("runs")
 
@@ -50,7 +50,7 @@ async def run_batch(
     questions = json.loads(Path(questions_path).read_text(encoding="utf-8"))
 
     schema_mode = "general" if retriever_mode == "general" else "bctc"
-    retriever = load_hybrid_retriever(catalog_path, schema_mode=schema_mode)
+    retriever = load_inmemory_retriever(catalog_path, schema_mode=schema_mode)
 
     sem = asyncio.Semaphore(concurrency)
     debug = os.environ.get("AGENT_DEBUG") == "1"
