@@ -306,6 +306,10 @@ class WorkbookProfiler:
         base["dtype"] = "string"
         base["unique_count"] = int(non_null.nunique())
         uniq = non_null.dropna().unique()
-        step = max(1, len(uniq) // 20)
-        base["examples"] = [str(e) for e in uniq[::step][:20].tolist()]
+        _MAX_EXAMPLES = 40
+        if len(uniq) <= _MAX_EXAMPLES:
+            base["examples"] = [str(e) for e in uniq.tolist()]
+        else:
+            step = max(1, len(uniq) // _MAX_EXAMPLES)
+            base["examples"] = [str(e) for e in uniq[::step][:_MAX_EXAMPLES].tolist()]
         return base
