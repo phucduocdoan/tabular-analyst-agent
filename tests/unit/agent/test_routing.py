@@ -8,7 +8,7 @@ from agents.tabular_agent.node import route_after_verify_coverage
 def test_route_after_intent_splits_analysis_and_chitchat():
     assert route_after_intent({"intent": "analysis"}) == "rewrite"
     assert route_after_intent({"intent": "chitchat"}) == "chitchat"
-    assert route_after_intent({"intent": "clarification"}) == "chitchat"
+    assert route_after_intent({"intent": "clarification"}) == "rewrite"
     assert route_after_intent({}) == "chitchat"
 
 
