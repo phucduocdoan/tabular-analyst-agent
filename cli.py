@@ -9,12 +9,18 @@ import sys
 import uuid
 from pathlib import Path
 
+# Load .env into os.environ before any LangSmith-sensitive imports
+from dotenv import find_dotenv, load_dotenv
+load_dotenv(find_dotenv(), override=True)
+
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from langgraph.checkpoint.memory import MemorySaver
 
-from agents.tabular_agent.agent import TabularAgent, _PROFILER_SRC
-from tools.sandbox import session_dir, stage_workspace_file
+from agents.tabular_agent.agent import TabularAgent
+from rag.catalog.general import GeneralCatalogBuilder
+from rag.retriever.inmemory import InMemoryHybridRetriever
+from tools.sandbox import session_dir, stage_profiler, stage_workspace_file
 
 
 def _indent(text: str, prefix: str = "    ") -> str:
@@ -70,6 +76,25 @@ def _print_tool_result(content: str, raw: str | None = None, debug: bool = False
         print(_indent(raw, "      "))
 
 
+def _build_session_retriever(workspace: Path, mode: str):
+    """Build an in-memory hybrid retriever over staged files. General mode only."""
+    if mode != "general":
+        print("(bctc mode: retriever disabled, dùng file staged trực tiếp)")
+        return None
+
+    print("Đang build catalog…")
+    catalog = GeneralCatalogBuilder().build(str(workspace))
+    if not catalog:
+        return None
+    retriever = InMemoryHybridRetriever(catalog, schema_mode=mode)
+
+    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int) -> list[dict]:
+        results = retriever.retrieve_multi(queries, hyde_text, top_k)
+        return [r.model_dump() for r in results]
+
+    return retrieve_fn
+
+
 async def chat(file_paths: list[str], mode: str = "general", debug: bool = False) -> None:
     files = [Path(p).resolve() for p in file_paths]
     for f in files:
@@ -84,13 +109,21 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
     data_dir.mkdir(exist_ok=True)
     for f in files:
         stage_workspace_file(f, data_dir / f.name)
-    stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
+    stage_profiler(workspace)
 
     file_list = "\n".join(f"- data/{f.name}" for f in files)
     print(f"Files: {', '.join(f.name for f in files)}  |  session: {session_id[:8]}")
+
+    retrieve_fn = _build_session_retriever(workspace, mode)
+
     print("Nhập câu hỏi (Ctrl+C hoặc 'exit' để thoát)\n")
 
-    agent = TabularAgent(session_id=session_id, schema_mode=mode, checkpointer=MemorySaver())
+    agent = TabularAgent(
+        session_id=session_id,
+        schema_mode=mode,
+        checkpointer=MemorySaver(),
+        retrieve_fn=retrieve_fn,
+    )
     thread_id = session_id
     first_turn = True
 

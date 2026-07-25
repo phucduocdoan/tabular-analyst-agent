@@ -1,0 +1,166 @@
+[
+  {
+    "id": 1,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 2,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2023 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 3,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 4,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2023 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 5,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 6,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2023 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 7,
+    "question": "Doanh thu thuần của MWG (MWG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 8,
+    "question": "Doanh thu thuần của MWG (MWG) năm 2023 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 9,
+    "question": "Lợi nhuận gộp của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 10,
+    "question": "Lợi nhuận gộp của FPT (FPT) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 11,
+    "question": "Lợi nhuận gộp của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 12,
+    "question": "Lợi nhuận gộp của MWG (MWG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 13,
+    "question": "Tổng tài sản của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 14,
+    "question": "Tổng tài sản của FPT (FPT) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 15,
+    "question": "Tổng tài sản của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 16,
+    "question": "Tổng tài sản của MWG (MWG) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 17,
+    "question": "Tiền và tương đương tiền của Vinamilk (VNM) cuối năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 18,
+    "question": "Tiền và tương đương tiền của FPT (FPT) cuối năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 19,
+    "question": "Tiền và tương đương tiền của Hoà Phát (HPG) cuối năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 20,
+    "question": "Tiền và tương đương tiền của MWG (MWG) cuối năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 21,
+    "question": "Thu nhập lãi thuần của Vietcombank (VCB) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 22,
+    "question": "Lợi nhuận sau thuế của Vietcombank (VCB) năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 101,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 102,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 103,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 104,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của Vinamilk (VNM) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 105,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của FPT (FPT) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 106,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của MWG (MWG) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 107,
+    "question": "Doanh thu thuần của FPT (FPT) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 108,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 109,
+    "question": "Doanh thu thuần của MWG (MWG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 201,
+    "question": "Trong 4 công ty VNM, FPT, HPG, MWG — công ty nào có doanh thu thuần cao nhất năm 2024? Giá trị là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 202,
+    "question": "Trong 4 công ty VNM, FPT, HPG, MWG — công ty nào có doanh thu thuần thấp nhất năm 2023? Giá trị là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 203,
+    "question": "Tổng doanh thu thuần của Vinamilk (VNM) trong 4 năm 2022–2025 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 204,
+    "question": "Tổng tài sản của FPT qua 4 năm 2022–2025 cộng lại là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 205,
+    "question": "Doanh thu thuần trung bình mỗi năm của Vinamilk (VNM) trong giai đoạn 2022–2025 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 206,
+    "question": "Tổng lợi nhuận gộp của 4 công ty VNM, FPT, HPG, MWG cộng lại năm 2024 là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 207,
+    "question": "Trong các năm 2022–2025, Hoà Phát (HPG) đạt doanh thu thuần cao nhất vào năm nào? Giá trị đó là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 208,
+    "question": "Trong 4 công ty VNM, FPT, HPG, MWG — công ty nào có tổng tài sản nhỏ nhất năm 2024? Giá trị là bao nhiêu VNĐ?"
+  },
+  {
+    "id": 209,
+    "question": "Tổng tài sản của Vinamilk (VNM) thay đổi bao nhiêu VNĐ từ năm 2022 đến năm 2025? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 210,
+    "question": "Lợi nhuận sau thuế của Vietcombank (VCB) năm 2024 lớn hơn hay nhỏ hơn lợi nhuận gộp của FPT cùng năm? Chênh lệch là bao nhiêu VNĐ? (dương = VCB lớn hơn)"
+  }
+]

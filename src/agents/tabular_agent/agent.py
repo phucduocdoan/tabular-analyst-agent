@@ -9,20 +9,15 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from langgraph.prebuilt import ToolNode
-
 from agents.base.agent import BaseAgent
 from agents.tabular_agent.graph import build_graph
 from agents.tabular_agent.node import make_retrieval_node
-from agents.tabular_agent.prompt import get_prompt
+from agents.tabular_agent.pandas_solver import PandasSolver
 from agents.tabular_agent.state import TabularState
-from agents.tabular_agent.tools import make_tools
 from config import settings
 from llm.factory import get_chat_model
 from schemas.retrieval import RetrievedTable
-from tools.sandbox import session_dir, stage_workspace_file
-
-_PROFILER_SRC = Path(__file__).parent.parent.parent / "tools" / "profiler.py"
+from tools.sandbox import session_dir, stage_profiler, stage_workspace_file
 
 
 async def _noop_retrieve(_queries, _hyde_text, _top_k):
@@ -31,11 +26,11 @@ async def _noop_retrieve(_queries, _hyde_text, _top_k):
 
 def _fresh_turn_state() -> dict[str, Any]:
     return {
-        "attempt": 0,
         "last_result": None,
         "last_code": None,
         "last_error": None,
-        "tool_guard_count": 0,
+        "last_evidence": "",
+        "last_source_files": [],
         "rewritten_query": "",
         "hypothetical_answer": "",
         "multi_queries": [],
@@ -51,35 +46,39 @@ class TabularAgent(BaseAgent):
         schema_mode: str | None = None,
         checkpointer=None,
         retrieve_fn=None,
+        list_files_fn=None,
     ) -> None:
         self._session_id = session_id
         self._schema_mode = schema_mode or settings.schema_mode
         self._retrieve_fn = retrieve_fn
-        self._system_prompt = get_prompt(self._schema_mode)
+        self._list_files_fn = list_files_fn or self._default_list_workspace_files
         self._profile_cache: dict[str, str] = {}
+        self._solver = PandasSolver(profile_cache=self._profile_cache)
 
         model = get_chat_model()
-        tools = make_tools(
-            session_id,
-            self._profile_cache,
-            retrieve_fn=retrieve_fn,
-            schema_mode=self._schema_mode,
-        )
-        super().__init__(model=model, tools=tools, checkpointer=checkpointer)
+        super().__init__(model=model, tools=[], checkpointer=checkpointer)
+
+    def _default_list_workspace_files(self) -> list[dict[str, Any]]:
+        data_dir = session_dir(self._session_id) / "data"
+        if not data_dir.exists():
+            return []
+        files = [
+            p for p in sorted(data_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in {".csv", ".xlsx", ".xls"}
+        ]
+        if len(files) > settings.retrieval_fallback_max_files:
+            return []
+        return [{"csv_path": f"data/{p.name}", "description": ""} for p in files]
 
     def _build_graph(self):
         retrieve_fn = self._retrieve_fn or _noop_retrieve
-        model_with_tools = self._model.bind_tools(self._tools)
-        tool_node = ToolNode(self._tools)
-        retrieval_node = make_retrieval_node(retrieve_fn)
+        retrieval_node = make_retrieval_node(retrieve_fn, list_files_fn=self._list_files_fn)
         return build_graph(
             model=self._model,
-            model_with_tools=model_with_tools,
-            tool_node=tool_node,
-            system_prompt=self._system_prompt,
+            solver=self._solver,
             retrieval_node=retrieval_node,
+            schema_mode=self._schema_mode,
             checkpointer=self._checkpointer,
-            profile_cache=self._profile_cache,
         )
 
     async def run(
@@ -89,8 +88,6 @@ class TabularAgent(BaseAgent):
         data_dir: str = "mock_data",
         **kwargs,
     ) -> tuple[float | None, str | None]:
-        """Pipeline use: run on one question, return (result_float, last_code)."""
-        debug = bool(kwargs.get("debug", False))
         workspace = session_dir(self._session_id)
         data_subdir = workspace / "data"
         data_subdir.mkdir(exist_ok=True)
@@ -99,7 +96,7 @@ class TabularAgent(BaseAgent):
             dst = workspace / t.csv_path
             if src.exists():
                 stage_workspace_file(src, dst)
-        stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
+        stage_profiler(workspace)
 
         file_list = "\n".join(f"- {t.csv_path}" for t in tables)
         inputs: TabularState = {
@@ -108,6 +105,7 @@ class TabularAgent(BaseAgent):
                 "content": f"Files CSV:\n{file_list}\n\nCâu hỏi: {question}",
             }],
             **_fresh_turn_state(),
+            "session_id": self._session_id,
             "retrieved_files": [t.model_dump() for t in tables],
         }
         config = {
@@ -138,11 +136,9 @@ class TabularAgent(BaseAgent):
         thread_id: str | None = None,
         **kwargs,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        """Chat use: stream token events for a user message."""
         workspace = session_dir(self._session_id)
-        profiler_dst = workspace / "_profiler.py"
-        if not profiler_dst.exists() and _PROFILER_SRC.exists():
-            stage_workspace_file(_PROFILER_SRC, profiler_dst)
+        if not (workspace / "_profiler.py").exists():
+            stage_profiler(workspace)
 
         config = {
             "configurable": {"thread_id": thread_id or self._session_id},
@@ -151,6 +147,7 @@ class TabularAgent(BaseAgent):
         inputs: TabularState = {
             "messages": [{"role": "user", "content": message}],
             **_fresh_turn_state(),
+            "session_id": self._session_id,
         }
 
         timeout = settings.agent_stream_timeout_seconds
@@ -176,7 +173,10 @@ class TabularAgent(BaseAgent):
                 kind = event["event"]
                 source = (event.get("metadata") or {}).get("langgraph_node")
                 if kind == "on_chain_start":
-                    if source in {"intent", "rewrite", "retrieval", "self_correct"}:
+                    if source in {"intent", "rewrite", "retrieval", "verify_coverage",
+                                  "solve", "format_answer", "chitchat", "no_files",
+                                  "profile_and_ground", "codegen", "validate_code",
+                                  "execute_code", "validate_result"}:
                         yield {"event": "node_start", "node": source}
                 elif kind == "on_chat_model_stream":
                     chunk = event["data"]["chunk"]

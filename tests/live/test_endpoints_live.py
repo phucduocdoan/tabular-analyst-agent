@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 BASE_URL = "http://localhost:17823"
-TEST_DATA = Path(__file__).parent.parent / "test_data"
+TEST_DATA = Path(__file__).resolve().parents[2] / "test_data"
 TIMEOUT = 150  # LLM calls can be slow
 
 

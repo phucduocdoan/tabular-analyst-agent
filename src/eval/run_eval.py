@@ -11,8 +11,8 @@ Usage:
     python -m eval.run_eval --predictions runs/2026-07-23_143022_bctc_questions/
 
 Generate predictions first with:
-    python -m pipeline.runner --questions mock_data/questions.json \\
-        --catalog mock_data/catalog.json --data-dir mock_data
+    python -m pipeline.runner --questions mock_data/benchmark/all/questions.json \\
+        --catalog mock_data/catalogs/bctc.json --data-dir mock_data
 """
 from __future__ import annotations
 
@@ -24,12 +24,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from eval.score_answer import answer_accuracy, answer_accuracy_score
+from eval.score_answer import _to_float, answer_accuracy, answer_accuracy_score
 from eval.score_execution import execution_accuracy_score, run_pandas_code
 from eval.score_retrieval import f2_macro
 
 MOCK_DIR = Path("mock_data")
-GROUND_TRUTH_PATH = MOCK_DIR / "answers_groundtruth.json"
+GROUND_TRUTH_PATH = MOCK_DIR / "benchmark" / "all" / "answers.json"
 
 
 # ---------------------------------------------------------------------------
@@ -98,17 +98,15 @@ def build_debug(
         gt = gt_by_id.get(qid, {})
         gold_ans = gt.get("answer")
         pred_ans = pred.get("answer")
-        ans_ok = (
-            answer_accuracy(float(pred_ans), float(gold_ans), tolerance)
-            if gold_ans is not None and pred_ans is not None
-            else False
-        )
+        pred_f = _to_float(pred_ans)
+        gold_f = _to_float(gold_ans)
+        ans_ok = answer_accuracy(pred_f, gold_f, tolerance) if pred_f is not None and gold_f is not None else False
         exec_result, exec_err = run_pandas_code(pred.get("pandas_query", ""), data_dir)
         exec_ok = bool(
             not exec_err
             and exec_result is not None
-            and gold_ans is not None
-            and answer_accuracy(exec_result, float(gold_ans), tolerance)
+            and gold_f is not None
+            and answer_accuracy(exec_result, gold_f, tolerance)
         )
         rows.append({
             "id": qid,
@@ -169,7 +167,7 @@ def main() -> None:
     parser.add_argument("--predictions", default=None,
                         help="Predictions JSON file or run folder (default: self-check with ground truth)")
     parser.add_argument("--ground-truth", default=None,
-                        help="Ground truth JSON (default: mock_data/answers_groundtruth.json)")
+                        help="Ground truth JSON (default: mock_data/benchmark/all/answers.json)")
     parser.add_argument("--data-dir", default="mock_data",
                         help="Root dir containing data/ subfolder with CSVs")
     args = parser.parse_args()

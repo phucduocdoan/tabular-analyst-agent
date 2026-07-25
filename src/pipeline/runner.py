@@ -3,8 +3,8 @@
 Usage:
     # Auto-create run folder under runs/:
     python -m pipeline.runner \\
-        --questions mock_data/questions.json \\
-        --catalog mock_data/catalog.json
+        --questions mock_data/benchmark/all/questions.json \\
+        --catalog mock_data/catalogs/bctc.json
 
     # Explicit output file (legacy):
     python -m pipeline.runner --questions ... --catalog ... --output predictions.json
@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+
+from dotenv import find_dotenv, load_dotenv
+load_dotenv(find_dotenv(), override=True)
 import json
 import os
 import uuid
@@ -25,7 +28,8 @@ from datetime import datetime
 from pathlib import Path
 
 from agents.tabular_agent.agent import TabularAgent
-from rag.retriever.hybrid import load_hybrid_retriever
+from config import settings
+from rag.retriever.inmemory import load_inmemory_retriever
 
 RUNS_DIR = Path("runs")
 
@@ -50,7 +54,7 @@ async def run_batch(
     questions = json.loads(Path(questions_path).read_text(encoding="utf-8"))
 
     schema_mode = "general" if retriever_mode == "general" else "bctc"
-    retriever = load_hybrid_retriever(catalog_path, schema_mode=schema_mode)
+    retriever = load_inmemory_retriever(catalog_path, schema_mode=schema_mode)
 
     sem = asyncio.Semaphore(concurrency)
     debug = os.environ.get("AGENT_DEBUG") == "1"
@@ -61,7 +65,7 @@ async def run_batch(
             qid = item["id"]
             question = item["question"]
 
-            tables = retriever.retrieve(question, top_k=5)
+            tables = retriever.retrieve(question, top_k=settings.retrieval_top_k)
 
             relevant_docs = [t.doc_id for t in tables]
             relevant_tables = [f"{t.doc_id}|0" for t in tables]

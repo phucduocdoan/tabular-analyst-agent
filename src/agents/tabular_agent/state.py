@@ -10,6 +10,8 @@ def _merge_debug(left: dict, right: dict) -> dict:
 
 
 class TabularState(AgentState, total=False):
+    session_id:          str
+
     # per-turn: intent classification
     intent:              str          # "analysis" | "chitchat" | "clarification"
 
@@ -22,11 +24,11 @@ class TabularState(AgentState, total=False):
     retrieved_files:     list[dict]   # [{csv_path, description, score}]
 
     # per-turn: execution tracking
-    attempt:             int
     last_code:           str | None
     last_result:         Any          # any JSON-serializable (numeric, str, list, dict)
-    last_error:          str | None   # fed into self_correct_node
-    tool_guard_count:    int          # number of no-tool END guards used
+    last_error:          str | None
+    last_evidence:       str
+    last_source_files:   list[str]
 
     # observability — merged across nodes (not replaced)
     debug:               Annotated[dict[str, Any], _merge_debug]

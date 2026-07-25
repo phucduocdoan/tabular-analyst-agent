@@ -1,8 +1,12 @@
-# Refactor Plan: Tabular Agent Graph + `quick_solve`
+# Refactor Plan: Tabular Agent Graph + Deterministic Orchestrator + PandasSolver Sub-graph
 
-> **Status**: In progress, updated after implementation review.
-> **Last updated**: 2026-07-23 (post test reorg).
+> **Status**: `quick_solve` tool đã bị **loại bỏ** (2026-07-24) và thay bằng compiled `PandasSolver` sub-graph. Xem Step 14 bên dưới cho changelog.
+> **Last updated**: 2026-07-25 (post REPL-loop migration).
 > **Scope**: Applies to `src/` and `tests/`. `src_legacy/` is intentionally left unchanged.
+
+> **Phase 1 — Done**: Preprocessing unified (`build_catalog_entry` + `build_index_text` used by both batch and chat); `InMemoryHybridRetriever` renamed from `HybridRetriever`; `doc_text` + `key_items` columns added to `csv_catalog` baseline migration.
+> **Phase 2 — Done**: ParadeDB native BM25+vector backend wired (`paradedb.py` + `factory.py`); `make_pgvector_retrieve_fn` replaced by `make_retrieve_fn`; `_index_file` persists `doc_text` + `key_items`; `RETRIEVER_BACKEND=paradedb` is now the default.
+> **Phase 3 — Done**: PandasSolver codegen+retry flow replaced by REPL loop — LLM gọi tool `run_code` iteratively, tự sửa qua stdout/traceback. Graph giảm từ 5 node + retry xuống 3 node tuyến tính.
 
 ---
 
@@ -15,13 +19,15 @@ The old plan assumed two parallel code-generation paths:
 
 That is no longer true for `src/`.
 
-Current `src` state:
+Current `src` state (post-PandasSolver refactor):
 
 - `src/pipeline/runner.py` has no `fast` / `hybrid` / `agent` mode switch.
 - Batch uses `TabularAgent.run()`.
 - Chat/API uses `TabularAgent.stream()`.
 - Both call the same compiled LangGraph.
-- `quick_solve` is now a LangChain tool under `src/agents/tabular_agent/tools/`.
+- **Orchestrator là deterministic**: `intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)`. Không còn `agent`/`tools`/`self_correct`/`force_tool`.
+- **`PandasSolver`** là compiled sub-graph riêng (`src/agents/tabular_agent/pandas_solver/`), invoke từ node `solve`. Flow: `profile_and_ground → repl_loop → validate_result` (3 node tuyến tính, không retry). LLM gọi tool `run_code` trong `repl_loop` tối đa `REPL_MAX_STEPS=8` lần, tự sửa lỗi qua ToolMessage.
+- **Không còn LangChain tool** (`quick_solve`, `profile_file`, `search_tables`, `execute_python` đều đã bị xoá). Mọi LLM call nằm trong node và observable qua `astream_events`.
 - Old `src/modules/code/*` has been removed from active `src`.
 - `src_legacy/` still contains the old implementation and should not be edited as part of this refactor.
 
@@ -58,13 +64,16 @@ Future RAG/DB architecture note:
 | 3 | Timeout/logging for hybrid | ⚠️ Superseded | Hybrid mode was removed from active `src`; `TabularAgent.run()` has `agent_run_timeout_seconds=180`. `mode_used`/`retry_count` logging was not added because mode switching no longer exists. |
 | 4 | Full eval baseline | ⚠️ Needs rerun | Historical full-20 score exists, but current revision should be rerun after recent graph-state fixes. |
 | 5 | Retrieval state field | ✅ Mostly done | `TabularState.retrieved_files` exists; retrieval node writes it; `search_tables` output is now parsed back into it. Batch still pre-seeds it. |
-| 6 | `quick_solve` tool | ✅ Done | Tool package split into `registry.py`, `profile.py`, `search.py`, `quick_solve.py`. |
+| 6 | `quick_solve` tool | ⛔ Superseded | Refactored into `PandasSolver` compiled sub-graph (Step 14). Old tools folder xoá. |
 | 7 | Remove fast/hybrid mode | ✅ Done in `src` | `pipeline.runner` has one batch flow through `TabularAgent.run()`. `src_legacy` remains untouched. |
 | 8 | Optimize workspace IO/profile cache | ✅ Done | `stage_workspace_file()` uses symlink/hardlink/copy fallback; profile cache is content-hash based. |
 | 9 | Verification/no regression | ⚠️ Partial | `pytest tests -q --ignore=tests/live` → `61 passed` in reorganized `unit/`+`integration/`+`api/` layout; hard-set agent graph pass `10/10`; full-20 rerun for the current revision is still pending. |
 | 10 | `/api/batch` endpoint | ❌ Not started | No batch router is currently included in `src/api/server.py`. |
 | 11 | Nested config models | ❌ Not started | `src/config.py` is still a flat `Settings` model. |
-| 12 | Graph-state/retry hardening | ⚠️ Partial | Error payloads, route cap ordering, all-tool attempt counting, `search_tables` state parsing, chat per-turn scratch reset, and `quick_solve` execution guards are done. Chat retrieval nay fuse multi-query + HyDE qua RRF; batch retrieval contract chưa fully unified. |
+| 12 | Graph-state/retry hardening | ✅ Superseded | Retry loop replaced by REPL loop (Step 15). Chat per-turn scratch reset preserved. |
+| 13 | Profiler robustness | ⚠️ Partial | See Step 13. Stride-sampling added (`uniq[::step][:20]`). |
+| 14 | Deterministic orchestrator + PandasSolver sub-graph | ✅ Done | See Step 14. |
+| 15 | REPL-loop PandasSolver | ✅ Done | Codegen+retry (5 nodes) → REPL loop (3 nodes). LLM gọi `run_code` tool, tự sửa qua stdout/traceback. `tool_choice="any"` (Gemini) / `"required"` (vLLM). Benchmark hard: 9/9, complex: 9/10. |
 
 ---
 
@@ -216,32 +225,16 @@ Remaining design decision:
 
 ---
 
-## Step 6 — `quick_solve` Tool ✅
+## Step 6 — `quick_solve` Tool ⛔ Superseded (2026-07-24)
 
-Implemented package:
+`quick_solve` LangChain tool đã bị **xoá hoàn toàn** cùng với `src/agents/tabular_agent/tools/` package. Toàn bộ logic (profile → codegen → validate → execute → repair) được refactor thành compiled sub-graph `PandasSolver`, xem **Step 14** bên dưới.
 
-- `src/agents/tabular_agent/tools/__init__.py`
-- `src/agents/tabular_agent/tools/registry.py`
-- `src/agents/tabular_agent/tools/profile.py`
-- `src/agents/tabular_agent/tools/search.py`
-- `src/agents/tabular_agent/tools/quick_solve.py`
+Lý do bỏ:
 
-Current behavior:
-
-- `quick_solve(question, filenames)` profiles all selected files.
-- It calls a standalone low-temperature codegen LLM.
-- It executes generated code in sandbox.
-- It retries codegen once with `previous_code + previous_error`.
-- It returns JSON:
-  - `result`
-  - `code`
-  - `error`
-  - `payload`
-
-Graph integration:
-
-- `tools_node` extracts `last_result`, `last_code`, and `last_error` from `quick_solve`.
-- `self_correct` can follow if `quick_solve` fails.
+- LLM call bị chôn trong tool wrapper → không stream / trace / debug được từng bước.
+- Retry logic nằm cả trong tool (`quick_solve` 1 lần repair) lẫn ngoài graph (`self_correct` node) → double retry, đếm attempt sai.
+- Orchestrator `agent` node không route được theo state code/error vì chỉ thấy 1 tool response.
+- LLM có thể "quên" gọi tool → cần `force_tool` node hack.
 
 ---
 
@@ -462,26 +455,17 @@ Recommendation:
 
 ---
 
-## Step 12 — Graph-State / Retry Hardening ⚠️ Partial
+## Step 12 — Graph-State / Retry Hardening ✅ (finalized 2026-07-24)
 
-Implemented after review:
+Post-PandasSolver refactor, retry hardening được tinh gọn vào sub-graph:
 
-- Sandbox exceptions are normalized into JSON error payloads.
-- `quick_solve` no-result cases now produce explicit errors:
-  - `Unparseable execute_python payload`
-  - `No numeric result produced`
-  - `No numeric result produced. stdout: ...`
-- `route_after_tools()` no longer checks cap before `last_error`.
-- `attempt` now counts all tool calls, not only `execute_python` / `quick_solve`.
-- `search_tables` output is parsed into `retrieved_files`.
-- `quick_solve` now builds a compact grounded schema context from profiles.
-- `quick_solve` validates generated code before sandbox execution:
-  - only allowed imports are accepted;
-  - unsafe calls are rejected;
-  - `pd.read_csv` / `pd.read_excel` / `pd.ExcelFile` paths must be scoped to allowed files;
-  - `result` assignment is required.
-- `quick_solve` now accepts only structured numeric `result` values from sandbox payloads.
-- Missing `result`, non-numeric results, `NaN`/`Inf`, unsafe code, and out-of-scope file reads become repairable errors.
+- Sandbox exceptions normalized thành JSON error payloads.
+- `PandasSolver.execute_code` node phân biệt: no-result / non-numeric / NaN / Inf / unsafe code / out-of-scope path → `state["error"]` = repairable message.
+- `route_after_validate_result` chỉ đếm codegen attempt (max 2), không double-retry.
+- `validate_code` node dùng AST whitelist: chỉ `pandas` + `numpy`; `pd.read_csv`/`pd.read_excel` phải scoped vào allowed files; require `result = ...`.
+- `validate_result` node dùng `guard_result` reject None/bool/NaN/Inf/non-numeric.
+- Compact grounded schema context build từ profile trong `profile_and_ground`.
+- `_fresh_turn_state()` reset scratch fields mỗi turn (chat).
 
 Remaining:
 
@@ -491,13 +475,12 @@ Remaining:
    - `run()` uses the same helper, then overrides `retrieved_files` with pre-retrieved batch files.
 
 2. Unify batch/chat retrieval contract. ⚠️ Chat done, batch giữ pre-seed.
-   - Chat `retrieve_fn` (`src/api/deps.py:20-35`) đã consume đủ `queries` + `hyde_text`:
-     - dedupe text, batch `embed_documents`, `asyncio.gather` N pgvector searches với `fetch_k = top_k*2`, fuse bằng `rrf_merge_by_key` (`src/rag/retriever/rrf.py:19`).
-     - Không còn 1-shot HyDE-only; `rewrite_node` không còn bị lãng phí ở chat.
-   - Batch vẫn pre-retrieve `HybridRetriever` ngoài graph rồi seed `retrieved_files` (giữ tương thích eval).
+   - Chat `retrieve_fn` (dispatched qua `src/rag/retriever/factory.py::make_retrieve_fn`) consume đủ `queries` + `hyde_text`:
+     - Phase 1: dedupe text, batch `embed_documents`, `asyncio.gather` N searches với `fetch_k = top_k*2`, fuse bằng `rrf_merge_by_key` (`src/rag/retriever/rrf.py:19`).
+     - Phase 2: mặc định `RETRIEVER_BACKEND=paradedb` → `ParadeDBHybridRetriever` gọi 1 CTE weighted RRF (BM25 0.6 / vector 0.4) mỗi query, rồi RRF fuse across queries. Chat không còn semantic-only.
+   - Batch vẫn pre-retrieve `InMemoryHybridRetriever` ngoài graph rồi seed `retrieved_files` (giữ tương thích eval).
    - Còn lại (khi có data thật):
-     - Cho batch inject `retrieve_fn = HybridRetriever.retrieve` và bỏ pre-seed, hoặc rename seed thành `candidate_hints` để `retrieval_node` refine.
-     - Cân nhắc thêm BM25/FTS vào chat path (hiện chat chỉ semantic).
+     - Cho batch inject `retrieve_fn = InMemoryHybridRetriever.retrieve` (hoặc factory với `RETRIEVER_BACKEND=local`) và bỏ pre-seed, hoặc rename seed thành `candidate_hints` để `retrieval_node` refine.
 
 3. Add outer timeout for `stream()`. ✅ Done
    - `settings.agent_stream_timeout_seconds` (default 180s) trong `src/config.py`.
@@ -533,7 +516,7 @@ Priority order:
    - Batch vẫn pre-retrieve ngoài graph; quyết định inline vào graph hay đổi thành `candidate_hints` để sau khi có data thật.
 
 3. **P1: Source tracking / result provenance**
-   - Require `source_info` for `quick_solve` outputs once false-reject risk is understood.
+   - Require `source_info` for PandasSolver outputs once false-reject risk is understood.
 
 4. **P1: `/api/batch` endpoint**
    - Not started.
@@ -579,9 +562,74 @@ Non-goals (đã cân nhắc và bỏ):
 
 ---
 
+## Step 14 — Deterministic Orchestrator + PandasSolver Sub-graph ✅ (2026-07-24)
+
+Refactor lớn nhất từ khi bắt đầu: thay ReAct loop `agent ⇄ tools` bằng orchestrator deterministic + compiled sub-graph riêng cho code-generation.
+
+### Orchestrator mới (`src/agents/tabular_agent/graph.py`)
+
+```
+intent
+  ├─analysis→ rewrite → retrieval → verify_coverage
+  │                                     ├─solve→ format_answer → END
+  │                                     └─no_files→ END
+  └─chitchat→ chitchat → END
+```
+
+- Không tool. LLM chỉ nằm trong node.
+- Route bằng hàm Python thuần: `route_after_intent`, `route_after_verify_coverage`, `route_after_validate_result`.
+- `verify_coverage` short-circuit sang `no_files` khi retrieval rỗng.
+
+### PandasSolver sub-graph (`src/agents/tabular_agent/pandas_solver/`)
+
+```
+profile_and_ground → codegen → validate_code → execute_code → validate_result
+                        ↑                                            │
+                        └────── retry (max 2, khi có error) ─────────┘
+```
+
+Package layout:
+
+- `agent.py` — `PandasSolver(BaseAgent)`, dùng `get_codegen_llm()` (low-temp) riêng cho codegen.
+- `graph.py` — `build_solve_graph(model, profile_cache, max_retries=2)`.
+- `node.py` — 5 node: `profile_and_ground`, `codegen`, `validate_code`, `execute_code`, `validate_result`.
+- `state.py` — `SolveState` TypedDict (`question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, ...).
+- `prompt.py` — `get_codegen_system(schema_mode)` inject `GENERAL_DATA_RULES` (+ optional BCTC).
+- `helpers/` — 4 helper module (KHÔNG phải `@tool`, chỉ là async function):
+  - `profile.py::profile_file_core` (content-hash cache)
+  - `grounding.py` — build compact schema context.
+  - `guards.py::guard_result` — lift `result` + trimmed stdout (`evidence`); reject None/NaN/Inf/non-zero exit.
+  - `validation.py` — AST whitelist import + scoped `read_csv` path + require `result`.
+
+### Xoá
+
+- Toàn bộ `src/agents/tabular_agent/tools/` (registry, profile, search, quick_solve, execute_guard).
+- Node cũ: `make_agent_node`, `make_tools_node`, `make_self_correct_node`, `make_force_tool_node`.
+- State field: `attempt`, `tool_guard_count` (chuyển vào `SolveState`).
+- Prompt: `TOOL_POLICY`, `BASE_AGENT_PROMPT`, `BASE_CODEGEN_RULES`, `SELF_CORRECT_PROMPT`, `get_agent_prompt`, `get_codegen_rules`, `get_prompt`.
+- Test: `tests/unit/tools/test_quick_solve.py`.
+
+### Thêm/Sửa orchestrator
+
+- `agent.py`: instantiate `PandasSolver`, truyền `tools=[]` cho `BaseAgent`, inject `session_id` vào graph inputs.
+- `node.py`: thêm `make_chitchat_node`, `verify_coverage_node`, `make_no_files_node`, `make_solve_node`, `make_format_answer_node`.
+- `prompt.py`: thêm `FORMAT_ANSWER_PROMPT`, `NO_FILES_ANSWER`, `SOLVE_FAILED_ANSWER`, `CHITCHAT_SYSTEM_PROMPT`.
+
+### Verification
+
+- `pytest tests -q --ignore=tests/live` → **87 passed, 3 xfailed** (unit + integration + api).
+- `pytest tests/live/test_endpoints_live.py` (server thật, 15 câu incl. header offset, subtotal rows, aggregate+filter) → **15 passed**.
+
+### Tradeoff
+
+- **Được**: mọi LLM call là node LangGraph → stream + trace + checkpoint được. Retry đúng, không double. Prompt orchestrator ngắn (không bind tool schema). Sub-graph reusable.
+- **Mất**: kém linh hoạt cho câu hỏi ngoài scope (không có ReAct loop). Fallback qua `chitchat` branch.
+
+---
+
 ## Decisions
 
-- ✅ Active `src` should continue with graph + `quick_solve`.
+- ✅ Active `src` uses graph + `PandasSolver` sub-graph (không còn `quick_solve` tool).
 - ✅ `src_legacy/` remains untouched.
 - ✅ Prompt should stay general-first with optional domain rules.
 - ✅ BCTC fixes should come from retrieval/profile/context, not hard-coded prompt hacks.

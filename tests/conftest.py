@@ -12,7 +12,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-CATALOG_PATH = REPO_ROOT / "mock_data" / "catalog.json"
+CATALOG_PATH = REPO_ROOT / "mock_data" / "catalogs" / "bctc.json"
 MOCK_DATA_DIR = REPO_ROOT / "mock_data"
 
 

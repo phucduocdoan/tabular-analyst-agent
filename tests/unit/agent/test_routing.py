@@ -1,31 +1,18 @@
-"""Graph routing + search-result normalization."""
+"""Deterministic-flow routing decisions."""
 from __future__ import annotations
 
-import json
-
-from agents.tabular_agent.graph import make_route_after_tools
-from agents.tabular_agent.node import _parse_search_results
+from agents.tabular_agent.graph import route_after_intent
+from agents.tabular_agent.node import route_after_verify_coverage
 
 
-def test_route_after_tools_prefers_self_correct_before_cap():
-    route = make_route_after_tools(max_attempts=3)
-
-    assert route({"attempt": 2, "last_error": "KeyError"}) == "self_correct"
-    assert route({"attempt": 3, "last_error": "KeyError"}) == "__end__"
-    assert route({"attempt": 3, "last_error": None}) == "__end__"
-    assert route({"attempt": 1, "last_error": None}) == "agent"
+def test_route_after_intent_splits_analysis_and_chitchat():
+    assert route_after_intent({"intent": "analysis"}) == "rewrite"
+    assert route_after_intent({"intent": "chitchat"}) == "chitchat"
+    assert route_after_intent({"intent": "clarification"}) == "chitchat"
+    assert route_after_intent({}) == "chitchat"
 
 
-def test_parse_search_results_normalizes_retrieved_files():
-    payload = json.dumps([
-        {"csv_path": "data/orders.csv", "score": 0.7},
-        {"doc_id": "customers", "csv_path": "data/customers.csv", "score": 0.5, "report_type": "table"},
-        {"no_csv_path": "ignored"},
-    ])
-
-    results = _parse_search_results(payload)
-
-    assert results == [
-        {"doc_id": "orders", "csv_path": "data/orders.csv", "score": 0.7, "report_type": ""},
-        {"doc_id": "customers", "csv_path": "data/customers.csv", "score": 0.5, "report_type": "table"},
-    ]
+def test_route_after_verify_coverage_short_circuits_when_empty():
+    assert route_after_verify_coverage({"retrieved_files": [{"csv_path": "a.csv"}]}) == "solve"
+    assert route_after_verify_coverage({"retrieved_files": []}) == "no_files"
+    assert route_after_verify_coverage({}) == "no_files"

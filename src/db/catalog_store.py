@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from db.engine import AsyncSessionLocal
@@ -13,6 +13,8 @@ async def upsert(
     csv_path: str,
     description: str,
     keywords: list[str],
+    key_items: list[str],
+    doc_text: str,
     embedding: list[float],
 ) -> None:
     stmt = pg_insert(CsvCatalog).values(
@@ -21,6 +23,8 @@ async def upsert(
         csv_path=csv_path,
         description=description,
         keywords=keywords,
+        key_items=key_items,
+        doc_text=doc_text,
         embedding=embedding,
     )
     stmt = stmt.on_conflict_do_update(
@@ -29,34 +33,14 @@ async def upsert(
             "csv_path": stmt.excluded.csv_path,
             "description": stmt.excluded.description,
             "keywords": stmt.excluded.keywords,
+            "key_items": stmt.excluded.key_items,
+            "doc_text": stmt.excluded.doc_text,
             "embedding": stmt.excluded.embedding,
         },
     )
     async with AsyncSessionLocal() as session:
         await session.execute(stmt)
         await session.commit()
-
-
-async def search(
-    session_id: str,
-    query_embedding: list[float],
-    top_k: int = 5,
-) -> list[dict]:
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(
-                CsvCatalog.csv_path,
-                CsvCatalog.description,
-                (1 - CsvCatalog.embedding.cosine_distance(query_embedding)).label("score"),
-            )
-            .where(CsvCatalog.session_id == session_id)
-            .order_by(CsvCatalog.embedding.cosine_distance(query_embedding))
-            .limit(top_k)
-        )
-        return [
-            {"csv_path": row.csv_path, "description": row.description, "score": round(float(row.score), 3)}
-            for row in result
-        ]
 
 
 async def delete_session(session_id: str) -> None:

@@ -6,23 +6,18 @@ import json
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agents.tabular_agent.helpers import compact_messages
-from agents.tabular_agent.prompt import (
-    get_agent_prompt,
-    get_codegen_rules,
-    get_parser_prompt,
-)
+from agents.tabular_agent.prompt import get_data_rules, get_parser_prompt
+from agents.tabular_agent.pandas_solver.prompt import get_codegen_system
 
 
-def test_agent_prompt_injects_domain_rules_only_for_bctc():
-    general_agent = get_agent_prompt("general")
-    bctc_agent = get_agent_prompt("bctc")
+def test_codegen_prompt_injects_domain_rules_only_for_bctc():
+    general = get_codegen_system("general")
+    bctc = get_codegen_system("bctc")
 
-    assert "nam_truoc" not in general_agent
-    assert "BCTC" not in general_agent
-    assert "BCTC" in bctc_agent
-    assert "nam_truoc" not in bctc_agent
-    assert "ma_so'] == 300.0" not in bctc_agent
-    assert "nam_truoc" not in get_codegen_rules("bctc")
+    assert "BCTC" not in general
+    assert "BCTC" in bctc
+    assert "nam_truoc" not in bctc
+    assert "nam_truoc" not in get_data_rules("bctc")
     assert "nam_truoc" not in get_parser_prompt("bctc")
 
 

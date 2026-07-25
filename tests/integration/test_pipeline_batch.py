@@ -15,7 +15,7 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
 
     tables = [RetrievedTable(
         doc_id="VNM_kqkd_2024",
-        csv_path="data/VNM_kqkd_2024.csv",
+        csv_path="data/VNM_2024_bctc.csv",
         score=0.9,
         report_type="income_statement",
     )]
@@ -27,7 +27,7 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
     mock_agent = MagicMock()
     mock_agent.run = AsyncMock(return_value=(9876543.0, "result = 9876543.0\nprint(result)"))
 
-    with patch("pipeline.runner.load_hybrid_retriever", return_value=mock_retriever), \
+    with patch("pipeline.runner.load_inmemory_retriever", return_value=mock_retriever), \
          patch("pipeline.runner.TabularAgent", return_value=mock_agent):
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -42,5 +42,5 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
         assert field in pred, f"Missing field: {field}"
     assert pred["question"] == "Doanh thu VNM 2024?"
     assert pred["answer"] == 9876543.0
-    assert pred["csv_path"] == "data/VNM_kqkd_2024.csv"
+    assert pred["csv_path"] == "data/VNM_2024_bctc.csv"
     assert pred["relevant_tables"] == ["VNM_kqkd_2024|0"]
