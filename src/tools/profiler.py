@@ -310,6 +310,5 @@ class WorkbookProfiler:
         if len(uniq) <= _MAX_EXAMPLES:
             base["examples"] = [str(e) for e in uniq.tolist()]
         else:
-            step = max(1, len(uniq) // _MAX_EXAMPLES)
-            base["examples"] = [str(e) for e in uniq[::step][:_MAX_EXAMPLES].tolist()]
+            base["examples"] = [f"[{len(uniq)} unique values — gọi run_code để xem danh sách đầy đủ trước khi filter]"]
         return base
