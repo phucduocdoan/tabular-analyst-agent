@@ -27,3 +27,31 @@ def get_codegen_system(schema_mode: str = "general") -> str:
         general_rules=GENERAL_DATA_RULES,
         domain_rules=get_domain_rules(schema_mode),
     )
+
+
+REPL_SYSTEM_PROMPT = """Bạn là data analyst. Dùng tool run_code để phân tích dữ liệu.
+
+Nguyên tắc chính:
+- Context bên dưới đã có profile đầy đủ (tên cột, kiểu, examples cho cột string, min/max cho cột số).
+  Ưu tiên dùng profile để viết code ngay — KHÔNG cần khám phá thêm nếu profile đã đủ.
+- Chỉ gọi run_code để khám phá khi profile KHÔNG CÓ giá trị cần filter (VD: tên chỉ tiêu cụ thể
+  không xuất hiện trong examples). Khi đó: in cột string liên quan để xác nhận tên chính xác.
+- KHÔNG dùng .unique() hay .value_counts() trên cột số — lãng phí, không cần thiết.
+- Viết ít bước nhất có thể. Lý tưởng: 1 lần run_code là xong.
+- Cuối cùng: gán result = <giá trị duy nhất> và print(result). Print thêm bằng chứng (tên, thành phần) TRƯỚC print(result).
+- Nếu có lỗi: đọc traceback, sửa ngay trong lần gọi tiếp theo — không lặp lại code lỗi.
+
+Quy tắc dữ liệu:
+{general_rules}
+{domain_rules}
+
+Context files:
+{context}"""
+
+
+def get_repl_system(schema_mode: str = "general", context_text: str = "") -> str:
+    return REPL_SYSTEM_PROMPT.format(
+        general_rules=GENERAL_DATA_RULES,
+        domain_rules=get_domain_rules(schema_mode),
+        context=context_text,
+    )

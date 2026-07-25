@@ -1,11 +1,12 @@
 # Refactor Plan: Tabular Agent Graph + Deterministic Orchestrator + PandasSolver Sub-graph
 
 > **Status**: `quick_solve` tool đã bị **loại bỏ** (2026-07-24) và thay bằng compiled `PandasSolver` sub-graph. Xem Step 14 bên dưới cho changelog.
-> **Last updated**: 2026-07-24 (post ParadeDB migration).
+> **Last updated**: 2026-07-25 (post REPL-loop migration).
 > **Scope**: Applies to `src/` and `tests/`. `src_legacy/` is intentionally left unchanged.
 
 > **Phase 1 — Done**: Preprocessing unified (`build_catalog_entry` + `build_index_text` used by both batch and chat); `InMemoryHybridRetriever` renamed from `HybridRetriever`; `doc_text` + `key_items` columns added to `csv_catalog` baseline migration.
 > **Phase 2 — Done**: ParadeDB native BM25+vector backend wired (`paradedb.py` + `factory.py`); `make_pgvector_retrieve_fn` replaced by `make_retrieve_fn`; `_index_file` persists `doc_text` + `key_items`; `RETRIEVER_BACKEND=paradedb` is now the default.
+> **Phase 3 — Done**: PandasSolver codegen+retry flow replaced by REPL loop — LLM gọi tool `run_code` iteratively, tự sửa qua stdout/traceback. Graph giảm từ 5 node + retry xuống 3 node tuyến tính.
 
 ---
 
@@ -25,7 +26,7 @@ Current `src` state (post-PandasSolver refactor):
 - Chat/API uses `TabularAgent.stream()`.
 - Both call the same compiled LangGraph.
 - **Orchestrator là deterministic**: `intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)`. Không còn `agent`/`tools`/`self_correct`/`force_tool`.
-- **`PandasSolver`** là compiled sub-graph riêng (`src/agents/tabular_agent/pandas_solver/`), invoke từ node `solve`. Flow: `profile_and_ground → codegen → validate_code → execute_code → validate_result` với retry ≤ 2.
+- **`PandasSolver`** là compiled sub-graph riêng (`src/agents/tabular_agent/pandas_solver/`), invoke từ node `solve`. Flow: `profile_and_ground → repl_loop → validate_result` (3 node tuyến tính, không retry). LLM gọi tool `run_code` trong `repl_loop` tối đa `REPL_MAX_STEPS=8` lần, tự sửa lỗi qua ToolMessage.
 - **Không còn LangChain tool** (`quick_solve`, `profile_file`, `search_tables`, `execute_python` đều đã bị xoá). Mọi LLM call nằm trong node và observable qua `astream_events`.
 - Old `src/modules/code/*` has been removed from active `src`.
 - `src_legacy/` still contains the old implementation and should not be edited as part of this refactor.
@@ -69,9 +70,10 @@ Future RAG/DB architecture note:
 | 9 | Verification/no regression | ⚠️ Partial | `pytest tests -q --ignore=tests/live` → `61 passed` in reorganized `unit/`+`integration/`+`api/` layout; hard-set agent graph pass `10/10`; full-20 rerun for the current revision is still pending. |
 | 10 | `/api/batch` endpoint | ❌ Not started | No batch router is currently included in `src/api/server.py`. |
 | 11 | Nested config models | ❌ Not started | `src/config.py` is still a flat `Settings` model. |
-| 12 | Graph-state/retry hardening | ✅ Done | Deterministic retry in PandasSolver (`route_after_validate_result`, max 2, counts codegen only). No double-retry. Chat per-turn scratch reset preserved. |
-| 13 | Profiler robustness | ⚠️ Partial | See Step 13. |
+| 12 | Graph-state/retry hardening | ✅ Superseded | Retry loop replaced by REPL loop (Step 15). Chat per-turn scratch reset preserved. |
+| 13 | Profiler robustness | ⚠️ Partial | See Step 13. Stride-sampling added (`uniq[::step][:20]`). |
 | 14 | Deterministic orchestrator + PandasSolver sub-graph | ✅ Done | See Step 14. |
+| 15 | REPL-loop PandasSolver | ✅ Done | Codegen+retry (5 nodes) → REPL loop (3 nodes). LLM gọi `run_code` tool, tự sửa qua stdout/traceback. `tool_choice="any"` (Gemini) / `"required"` (vLLM). Benchmark hard: 9/9, complex: 9/10. |
 
 ---
 

@@ -5,6 +5,7 @@ GENERAL_DATA_RULES = """- Dựa vào profile để biết tên cột, kiểu d�
 BCTC_DATA_RULES = """Domain BCTC Việt Nam:
 - Dùng catalog, tên file, profile và câu hỏi để xác định công ty, năm, loại báo cáo, cột và chỉ tiêu thực tế.
 - Không hard-code mã chỉ tiêu hay tên cột nếu profile của file không xác nhận.
+- Khi filter theo giá trị 1 cột (chỉ tiêu, loại mục...), KHÔNG dùng tên đầy đủ VAS nếu chưa xác nhận trong profile — dùng str.contains(keyword, case=False, na=False) với từ khóa ngắn đặc trưng nhất, hoặc tìm tên chính xác qua unique() rồi mới filter bằng ==.
 - Kết quả tỉ lệ/hệ số (ROE, ROA, D/E, biên lợi nhuận...) = số thập phân, KHÔNG nhân 100 thành %"""
 
 BASE_PARSER_PROMPT = """Bạn phân tích câu hỏi tiếng Việt về dữ liệu bảng và trả về JSON với các trường:

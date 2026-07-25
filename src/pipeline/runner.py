@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+
+from dotenv import find_dotenv, load_dotenv
+load_dotenv(find_dotenv(), override=True)
 import json
 import os
 import uuid

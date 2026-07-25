@@ -20,14 +20,13 @@ flowchart LR
 
     subgraph SUB["PandasSolver sub-graph"]
         direction TB
-        SOLVE["profile_and_ground → codegen → validate_code → execute_code → validate_result"]
-        SOLVE -->|error, attempt < 2| SOLVE
+        SOLVE["profile_and_ground → repl_loop → validate_result"]
     end
 
     SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (float)"]
 ```
 
-Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `PandasSolver` với retry ≤ 2. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
+Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `repl_loop`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `PandasSolver` — LLM gọi tool `run_code` iteratively, tự sửa lỗi qua stdout/traceback. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
 
 ### Hai schema mode
 
@@ -52,11 +51,11 @@ src/
       prompt.py            # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
       pandas_solver/         # Compiled sub-graph — invoked from `solve` node via ainvoke
         agent.py           # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
-        graph.py           # build_solve_graph (max_retries=2)
-        node.py            # profile_and_ground → codegen → validate_code → execute_code → validate_result
-        state.py           # SolveState TypedDict (question, tables, code, attempt, error, result, ...)
-        prompt.py          # get_codegen_system + GENERAL_DATA_RULES (+ optional BCTC)
-        helpers/           # async helpers (KHÔNG phải @tool): profile, grounding, validation, guards
+        graph.py           # build_solve_graph: profile_and_ground → repl_loop → validate_result
+        node.py            # profile_and_ground, make_repl_loop_node, validate_result_node
+        state.py           # SolveState TypedDict (question, tables, code, payload, error, result, evidence, ...)
+        prompt.py          # get_repl_system + GENERAL_DATA_RULES (+ optional BCTC)
+        helpers/           # async helpers (KHÔNG phải @tool): profile, grounding, guards, validation (unused)
 
   rag/
     catalog/               # build catalog cho general/bctc
@@ -168,19 +167,20 @@ eval.run_eval    →  runs/<timestamp>/scores.json + debug.json + report.txt
 # Bước 1: Build catalog
 uv run python -m rag.catalog.bctc \
   --data-dir mock_data/data \
-  --output   mock_data/catalog.json
+  --output   mock_data/catalogs/bctc.json
 
 # Bước 2: Chạy pipeline → tự tạo run folder
 uv run python -m pipeline.runner \
-  --questions      mock_data/questions_all.json \
-  --catalog        mock_data/catalog.json \
+  --questions      mock_data/benchmark/all/questions.json \
+  --catalog        mock_data/catalogs/bctc.json \
   --data-dir       mock_data \
   --retriever-mode competition
 
 # Bước 3: Chấm điểm (truyền vào folder vừa tạo)
 uv run python -m eval.run_eval \
-  --predictions  runs/2026-07-23_143022_bctc_questions_all/ \
-  --ground-truth mock_data/answers_all.json
+  --predictions  runs/<timestamp>_bctc_questions/ \
+  --ground-truth mock_data/benchmark/all/answers.json \
+  --data-dir     mock_data
 ```
 
 ### General mode (CSV bất kỳ)
@@ -193,15 +193,16 @@ uv run python -m rag.catalog.general \
 
 # Bước 2: Chạy pipeline
 uv run python -m pipeline.runner \
-  --questions      mock_data/questions_all.json \
+  --questions      mock_data/benchmark/all/questions.json \
   --catalog        mock_data/general_catalog.json \
   --data-dir       mock_data \
   --retriever-mode general
 
 # Bước 3: Chấm điểm
 uv run python -m eval.run_eval \
-  --predictions  runs/<timestamp>_general_questions_all/ \
-  --ground-truth mock_data/answers_all.json
+  --predictions  runs/<timestamp>_general_questions/ \
+  --ground-truth mock_data/benchmark/all/answers.json \
+  --data-dir     mock_data
 ```
 
 ### Output mỗi run
@@ -297,4 +298,6 @@ uv run pytest tests/live/test_endpoints_live.py -q
 | `SANDBOX_IMAGE` | `data-chat-sandbox:latest` | Docker image cho sandbox |
 | `AGENT_RUN_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.run()` |
 | `AGENT_STREAM_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.stream()` |
+| `REPL_MAX_STEPS` | `8` | Số bước tối đa của REPL loop trong PandasSolver |
+| `LLM_BACKEND` | `gemini` | `gemini` (Google AI Studio) / `vllm` (OpenAI-compatible endpoint) |
 | `RETRIEVER_BACKEND` | `paradedb` | `paradedb` (BM25+vector native SQL) / `local` (in-memory, batch only) |

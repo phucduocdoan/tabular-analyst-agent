@@ -15,7 +15,7 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
 
     tables = [RetrievedTable(
         doc_id="VNM_kqkd_2024",
-        csv_path="data/VNM_kqkd_2024.csv",
+        csv_path="data/VNM_2024_bctc.csv",
         score=0.9,
         report_type="income_statement",
     )]
@@ -42,5 +42,5 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
         assert field in pred, f"Missing field: {field}"
     assert pred["question"] == "Doanh thu VNM 2024?"
     assert pred["answer"] == 9876543.0
-    assert pred["csv_path"] == "data/VNM_kqkd_2024.csv"
+    assert pred["csv_path"] == "data/VNM_2024_bctc.csv"
     assert pred["relevant_tables"] == ["VNM_kqkd_2024|0"]

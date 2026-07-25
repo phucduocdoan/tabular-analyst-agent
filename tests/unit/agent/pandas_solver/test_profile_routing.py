@@ -19,7 +19,7 @@ def test_all_profiles_fail_skips_codegen():
     model = MagicMock()
     model.ainvoke = AsyncMock()  # should never be called
 
-    graph = build_solve_graph(model, profile_cache={}, max_retries=2)
+    graph = build_solve_graph(model, profile_cache={})
 
     state = {
         "session_id": "sess-fail",

@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     # === Graph execution limits ===
     graph_recursion_limit: int = 50            # LangGraph max node visits per run
     max_attempts: int = 10                     # execute_python retries before END
-    pandas_solver_max_retries: int = 2         # PandasSolver code retry budget
+    pandas_solver_max_retries: int = 2         # PandasSolver code retry budget (legacy)
+    repl_max_steps: int = 10                   # REPL loop max run_code calls
     agent_run_timeout_seconds: int = 180       # hard cap on TabularAgent.run()
     agent_stream_timeout_seconds: int = 180    # hard cap on TabularAgent.stream() total wall time
 

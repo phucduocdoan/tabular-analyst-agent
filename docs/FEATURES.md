@@ -5,7 +5,7 @@
 
 ---
 
-## Cập nhật kiến trúc (2026-07-24)
+## Cập nhật kiến trúc (2026-07-25)
 
 Bản build order gốc dưới đây (F-00 → F-61) được lập kế hoạch theo pipeline **thẳng** (parser → retriever → generator → executor → self-healing). Sau refactor 2026-07-24, các feature sau đã được hợp nhất vào một compiled LangGraph:
 
@@ -15,9 +15,9 @@ Bản build order gốc dưới đây (F-00 → F-61) được lập kế hoạc
 | F-11 BM25 Retriever | ✅ `rag/retriever/bm25.py` (batch) |
 | F-30 Embedder | ✅ `rag/catalog` (`build_catalog_entry` + `build_index_text`) + ParadeDB (pgvector + pg_search, chat) |
 | F-31 Hybrid Retriever | ✅ `InMemoryHybridRetriever` (BM25 + semantic + RRF) — batch; chat dùng `ParadeDBHybridRetriever` (native BM25 `@@@` + vector cosine, weighted RRF per query + RRF fuse across queries). Dispatch qua `rag/retriever/factory.py::make_retrieve_fn` theo `RETRIEVER_BACKEND` |
-| F-21 Code Generator | ✅ Node `codegen` trong **PandasSolver** sub-graph |
-| F-22 Sandbox Executor | ✅ Node `execute_code` + `tools/sandbox.py` |
-| F-40 Self-Healing Executor | ✅ Retry loop deterministic trong PandasSolver (`route_after_validate_result`, max 2) — **không còn** dùng ReAct tool loop |
+| F-21 Code Generator | ✅ Node `repl_loop` trong **PandasSolver** sub-graph — LLM gọi tool `run_code` iteratively |
+| F-22 Sandbox Executor | ✅ `tools/sandbox.py` — gọi từ `repl_loop` qua `execute_python_code` |
+| F-40 Self-Healing Executor | ✅ REPL loop trong `repl_loop` node — LLM thấy stdout/traceback sau mỗi bước, tự sửa ngay trong lần gọi tiếp theo; tối đa `REPL_MAX_STEPS=8` bước. Không còn `REPAIR_SUFFIX` hay retry graph. |
 | F-50 Output Formatter | ✅ Node `format_answer` + batch runner |
 | F-51 Batch Runner | ✅ `pipeline/runner.py` |
 | F-61 Chatbot UI | ✅ `api/routers/chat.py` SSE + `static/index.html` |
@@ -293,24 +293,26 @@ class HybridRetriever:
 
 ---
 
-#### F-40 · Self-Healing Executor
+#### F-40 · Self-Healing Executor ✅ Done (REPL loop)
 
-```python
-# pipeline/executor.py
-class SelfHealingExecutor:
-    MAX_RETRIES = 3
+LLM gọi tool `run_code` iteratively trong `repl_loop` node. Sau mỗi bước, LLM thấy stdout + stderr qua ToolMessage và tự sửa trong lần gọi tiếp theo — không cần `REPAIR_SUFFIX` hay retry graph.
 
-    def execute_with_retry(self, code: str, question: str, tables: list) -> float:
-        for attempt in range(self.MAX_RETRIES):
-            result, error = self.execute(code)
-            if result is not None:
-                return result
-            # Gọi lại LLM với error message để fix code
-            code = self.generator.fix(code, error, question, tables)
-        raise ExecutionError("Không thể sinh code đúng sau 3 lần thử")
+```
+REPL_MAX_STEPS = 8   # config.repl_max_steps
+tool_choice = "any"  # Gemini  |  "required" cho vLLM
 ```
 
-**Verify:** Test với 2 câu mock bị inject lỗi cố tình, sau retry vẫn ra đúng kết quả.
+Sơ đồ vòng lặp:
+```
+for _ in range(max_steps):
+    response = await bound.ainvoke(messages)          # LLM sinh code
+    code = response.tool_calls[0]["args"]["code"]
+    raw = await execute_python_code(session_id, code) # sandbox chạy code
+    # append ToolMessage(stdout + result_line + stderr_line)
+    if has_result: break                               # thoát sớm khi có kết quả
+```
+
+**Verify:** Test với câu có lỗi NameError lần đầu — LLM sửa được ở bước tiếp theo (`test_graph_retry.py`).
 
 ---
 

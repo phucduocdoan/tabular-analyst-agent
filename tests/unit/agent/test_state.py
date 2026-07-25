@@ -21,7 +21,7 @@ def test_parsed_query_fields():
 def test_retrieved_table_fields():
     t = RetrievedTable(
         doc_id="VNM_kqkd_2024",
-        csv_path="data/VNM_kqkd_2024.csv",
+        csv_path="data/VNM_2024_bctc.csv",
         score=0.85,
         report_type="income_statement",
     )

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import re
+import json
 from collections.abc import Callable
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from agents.tabular_agent.helpers import parse_execute_python_result
-from agents.tabular_agent.pandas_solver.prompt import REPAIR_SUFFIX, get_codegen_system
+from agents.tabular_agent.pandas_solver.prompt import get_repl_system
 from agents.tabular_agent.pandas_solver.state import SolveState
 from agents.tabular_agent.pandas_solver.helpers.grounding import (
     build_solve_context,
@@ -17,27 +17,8 @@ from agents.tabular_agent.pandas_solver.helpers.grounding import (
 )
 from agents.tabular_agent.pandas_solver.helpers.guards import guard_result
 from agents.tabular_agent.pandas_solver.helpers.profile import profile_file_core
-from agents.tabular_agent.pandas_solver.helpers.validation import validate_generated_code
+from config import settings
 from tools.sandbox import execute_python_code
-
-_CODE_BLOCK = re.compile(r"```(?:python)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
-
-
-def _message_text(content: Any) -> str:
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                parts.append(str(block.get("text") or ""))
-            else:
-                parts.append(str(block))
-        return "".join(parts)
-    return str(content or "")
-
-
-def _extract_python_code(text: str) -> str:
-    match = _CODE_BLOCK.search(text)
-    return match.group(1).strip() if match else text.strip()
 
 
 def _profile_stdout(raw: str) -> str:
@@ -60,7 +41,7 @@ def _execution_error(payload: dict | None) -> str:
 
 
 def make_profile_and_ground_node(profile_cache: dict[str, str]) -> Callable:
-    """Profile every table, build grounded schema context for codegen."""
+    """Profile every table, build grounded schema context for the REPL loop."""
     async def profile_and_ground_node(state: SolveState) -> dict:
         session_id = state["session_id"]
         schema_mode = state.get("schema_mode", "general")
@@ -94,45 +75,67 @@ def make_profile_and_ground_node(profile_cache: dict[str, str]) -> Callable:
     return profile_and_ground_node
 
 
-def make_codegen_node(model) -> Callable:
-    """Generate (or regenerate) full Pandas script."""
-    async def codegen_node(state: SolveState) -> dict:
-        system = get_codegen_system(state.get("schema_mode", "general"))
-        user = "Grounded schema context:\n\n" + (state.get("context_text") or "")
-        user += f"\n\nCâu hỏi: {state['question']}"
-        prev_error = state.get("error")
-        if prev_error:
-            user += REPAIR_SUFFIX.format(
-                previous_code=state.get("code") or "",
-                previous_error=prev_error,
-            )
-        response = await model.ainvoke([SystemMessage(content=system), HumanMessage(content=user)])
-        code = _extract_python_code(_message_text(response.content))
-        return {
-            "code": code,
-            "attempt": state.get("attempt", 0) + 1,
-            "error": None,
+def make_repl_loop_node(model, max_steps: int) -> Callable:
+    """REPL loop: LLM calls run_code iteratively, sees stdout each step, self-corrects."""
+    async def repl_loop_node(state: SolveState) -> dict:
+        schema_mode = state.get("schema_mode", "general")
+        context_text = state.get("context_text", "")
+        question = state["question"]
+        session_id = state["session_id"]
+
+        system_text = get_repl_system(schema_mode=schema_mode, context_text=context_text)
+
+        run_code_tool = {
+            "name": "run_code",
+            "description": "Execute a Python snippet in the persistent sandbox. Returns stdout and result.",
+            "parameters": {
+                "type": "object",
+                "properties": {"code": {"type": "string", "description": "Python code to run"}},
+                "required": ["code"],
+            },
         }
-    return codegen_node
 
+        # Force the LLM to call the tool ("any" for Gemini, "required" for OpenAI-compat)
+        tool_choice = "any" if settings.llm_backend == "gemini" else "required"
+        bound = model.bind_tools([run_code_tool], tool_choice=tool_choice)
 
-def validate_code_node(state: SolveState) -> dict:
-    """AST validation — writes error into state if unsafe/malformed."""
-    validation = validate_generated_code(state.get("code") or "", state.get("allowed_paths") or [])
-    if validation.ok:
-        return {}
-    return {"error": validation.error, "payload": None, "result": None}
+        messages: list[Any] = [SystemMessage(content=system_text), HumanMessage(content=question)]
+        last_payload: dict | None = None
+        last_code: str = ""
 
+        for _ in range(max_steps):
+            response = await bound.ainvoke(messages)
+            messages.append(response)
 
-def make_execute_code_node() -> Callable:
-    """Run code in sandbox (skipped if validate_code_node already set an error)."""
-    async def execute_code_node(state: SolveState) -> dict:
-        if state.get("error"):
-            return {}
-        raw = await execute_python_code(state["session_id"], state.get("code") or "")
-        payload = parse_execute_python_result(raw)
-        return {"payload": payload}
-    return execute_code_node
+            tool_calls = getattr(response, "tool_calls", []) or []
+            if not tool_calls:
+                break
+
+            for tc in tool_calls:
+                code = tc["args"].get("code", "")
+                raw = await execute_python_code(session_id, code)
+                payload = json.loads(raw)
+                if payload.get("has_result"):
+                    last_payload = payload
+                    last_code = code
+
+                stdout = (payload.get("stdout") or "")[:settings.max_execute_python_stdout_chars]
+                stderr = (payload.get("stderr") or "")[:500]
+                result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
+                err_line = f"\n[stderr] {stderr}" if stderr else ""
+                messages.append(ToolMessage(
+                    content=stdout + result_line + err_line,
+                    tool_call_id=tc["id"],
+                ))
+
+            if last_payload is not None:
+                break
+
+        if last_payload is None:
+            return {"error": "repl_loop: no result produced after all steps", "payload": None, "attempt": 1}
+        return {"payload": last_payload, "code": last_code, "error": None, "attempt": 1}
+
+    return repl_loop_node
 
 
 def validate_result_node(state: SolveState) -> dict:
@@ -152,16 +155,7 @@ def validate_result_node(state: SolveState) -> dict:
 
 
 def route_after_profile(state: SolveState) -> str:
-    """Fail-fast when every file profile failed; otherwise proceed to codegen."""
+    """Fail-fast when every file profile failed; otherwise proceed to REPL loop."""
     if not state.get("has_any_profile", True):
         return "end"
-    return "codegen"
-
-
-def make_route_after_validate_result(max_retries: int) -> Callable:
-    """Loop back to codegen (repair) or stop."""
-    def route(state: SolveState) -> str:
-        if state.get("error") and state.get("attempt", 0) <= max_retries:
-            return "codegen"
-        return "end"
-    return route
+    return "repl_loop"
