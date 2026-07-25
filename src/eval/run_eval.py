@@ -11,8 +11,8 @@ Usage:
     python -m eval.run_eval --predictions runs/2026-07-23_143022_bctc_questions/
 
 Generate predictions first with:
-    python -m pipeline.runner --questions mock_data/questions.json \\
-        --catalog mock_data/catalog.json --data-dir mock_data
+    python -m pipeline.runner --questions mock_data/benchmark/all/questions.json \\
+        --catalog mock_data/catalogs/bctc.json --data-dir mock_data
 """
 from __future__ import annotations
 
@@ -167,7 +167,7 @@ def main() -> None:
     parser.add_argument("--predictions", default=None,
                         help="Predictions JSON file or run folder (default: self-check with ground truth)")
     parser.add_argument("--ground-truth", default=None,
-                        help="Ground truth JSON (default: mock_data/answers_groundtruth.json)")
+                        help="Ground truth JSON (default: mock_data/benchmark/all/answers.json)")
     parser.add_argument("--data-dir", default="mock_data",
                         help="Root dir containing data/ subfolder with CSVs")
     args = parser.parse_args()

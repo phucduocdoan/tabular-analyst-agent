@@ -3,8 +3,8 @@
 Usage:
     # Auto-create run folder under runs/:
     python -m pipeline.runner \\
-        --questions mock_data/questions.json \\
-        --catalog mock_data/catalog.json
+        --questions mock_data/benchmark/all/questions.json \\
+        --catalog mock_data/catalogs/bctc.json
 
     # Explicit output file (legacy):
     python -m pipeline.runner --questions ... --catalog ... --output predictions.json
