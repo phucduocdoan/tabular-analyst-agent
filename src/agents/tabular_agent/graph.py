@@ -16,7 +16,7 @@ from agents.tabular_agent.state import TabularState
 
 
 def route_after_intent(state: TabularState) -> str:
-    return "rewrite" if state.get("intent") == "analysis" else "chitchat"
+    return "rewrite" if state.get("intent") in ("analysis", "clarification") else "chitchat"
 
 
 def build_graph(

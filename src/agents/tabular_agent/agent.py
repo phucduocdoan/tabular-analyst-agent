@@ -179,6 +179,8 @@ class TabularAgent(BaseAgent):
                                   "execute_code", "validate_result"}:
                         yield {"event": "node_start", "node": source}
                 elif kind == "on_chat_model_stream":
+                    if source in {"rewrite", "intent"}:
+                        continue
                     chunk = event["data"]["chunk"]
                     content = chunk.content
                     if isinstance(content, str) and content:
