@@ -1,6 +1,6 @@
 # tabular-analyst-agent
 
-Chat với dữ liệu bảng (CSV/XLSX): upload → indexed vào pgvector → hỏi bằng tiếng Việt → LangGraph agent sinh pandas code trong sandbox → trả kết quả số.
+Chat với dữ liệu bảng (CSV/XLSX): upload → indexed vào pgvector → hỏi bằng tiếng Việt → LangGraph agent sinh pandas code trong sandbox → trả kết quả (số, chuỗi, bool).
 
 Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat streaming qua FastAPI, batch runner cho pipeline eval).
 
@@ -23,7 +23,7 @@ flowchart LR
         SOLVE["profile_and_ground → repl_loop → validate_result"]
     end
 
-    SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (float)"]
+    SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (số / chuỗi / bool)"]
 ```
 
 Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `repl_loop`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `PandasSolver` — LLM gọi tool `run_code` iteratively, tự sửa lỗi qua stdout/traceback. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
