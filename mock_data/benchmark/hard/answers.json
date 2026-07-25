@@ -1,0 +1,140 @@
+[
+  {
+    "id": 101,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)",
+    "answer": 1413694016940.0,
+    "relevant_docs": [
+      "VNM_kqkd_2024",
+      "VNM_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "VNM_kqkd_2024",
+      "VNM_kqkd_2023"
+    ],
+    "pandas_query": "import pandas as pd; v1=float(pd.read_csv('data/VNM_2024_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); v2=float(pd.read_csv('data/VNM_2023_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=v1-v2",
+    "csv_path": "data/VNM_2024_bctc.csv",
+    "note": "Dương = tăng, âm = giảm"
+  },
+  {
+    "id": 102,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)",
+    "answer": 10230893523982.0,
+    "relevant_docs": [
+      "FPT_kqkd_2024",
+      "FPT_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2024",
+      "FPT_kqkd_2023"
+    ],
+    "pandas_query": "import pandas as pd; v1=float(pd.read_csv('data/FPT_2024_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); v2=float(pd.read_csv('data/FPT_2023_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=v1-v2",
+    "csv_path": "data/FPT_2024_bctc.csv",
+    "note": "Dương = tăng, âm = giảm"
+  },
+  {
+    "id": 103,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)",
+    "answer": 19902084237733.0,
+    "relevant_docs": [
+      "HPG_kqkd_2024",
+      "HPG_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "HPG_kqkd_2024",
+      "HPG_kqkd_2023"
+    ],
+    "pandas_query": "import pandas as pd; v1=float(pd.read_csv('data/HPG_2024_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); v2=float(pd.read_csv('data/HPG_2023_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=v1-v2",
+    "csv_path": "data/HPG_2024_bctc.csv",
+    "note": "Dương = tăng, âm = giảm"
+  },
+  {
+    "id": 104,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của Vinamilk (VNM) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.4142,
+    "relevant_docs": [
+      "VNM_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "VNM_kqkd_2024"
+    ],
+    "pandas_query": "import pandas as pd; df=pd.read_csv('data/VNM_2024_bctc.csv'); kq=df[df['statement']=='KQKD']; rev=float(kq[kq['line_item']=='Doanh thu thuần']['value'].values[0]); gp=float(kq[kq['line_item']=='Lợi nhuận gộp']['value'].values[0]); result=round(gp/rev,4)",
+    "csv_path": "data/VNM_2024_bctc.csv",
+    "note": "0-1 scale, not percentage"
+  },
+  {
+    "id": 105,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của FPT (FPT) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.3771,
+    "relevant_docs": [
+      "FPT_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2024"
+    ],
+    "pandas_query": "import pandas as pd; df=pd.read_csv('data/FPT_2024_bctc.csv'); kq=df[df['statement']=='KQKD']; rev=float(kq[kq['line_item']=='Doanh thu thuần']['value'].values[0]); gp=float(kq[kq['line_item']=='Lợi nhuận gộp']['value'].values[0]); result=round(gp/rev,4)",
+    "csv_path": "data/FPT_2024_bctc.csv",
+    "note": "0-1 scale, not percentage"
+  },
+  {
+    "id": 106,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của MWG (MWG) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.2047,
+    "relevant_docs": [
+      "MWG_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "MWG_kqkd_2024"
+    ],
+    "pandas_query": "import pandas as pd; df=pd.read_csv('data/MWG_2024_bctc.csv'); kq=df[df['statement']=='KQKD']; rev=float(kq[kq['line_item']=='Doanh thu thuần']['value'].values[0]); gp=float(kq[kq['line_item']=='Lợi nhuận gộp']['value'].values[0]); result=round(gp/rev,4)",
+    "csv_path": "data/MWG_2024_bctc.csv",
+    "note": "0-1 scale, not percentage"
+  },
+  {
+    "id": 107,
+    "question": "Doanh thu thuần của FPT (FPT) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.5931,
+    "relevant_docs": [
+      "FPT_kqkd_2022",
+      "FPT_kqkd_2025"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2022",
+      "FPT_kqkd_2025"
+    ],
+    "pandas_query": "import pandas as pd; s=float(pd.read_csv('data/FPT_2022_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); e=float(pd.read_csv('data/FPT_2025_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=round((e-s)/s,4)",
+    "csv_path": "data/FPT_2025_bctc.csv",
+    "note": "0-1 scale growth rate"
+  },
+  {
+    "id": 108,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.104,
+    "relevant_docs": [
+      "HPG_kqkd_2022",
+      "HPG_kqkd_2025"
+    ],
+    "relevant_tables": [
+      "HPG_kqkd_2022",
+      "HPG_kqkd_2025"
+    ],
+    "pandas_query": "import pandas as pd; s=float(pd.read_csv('data/HPG_2022_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); e=float(pd.read_csv('data/HPG_2025_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=round((e-s)/s,4)",
+    "csv_path": "data/HPG_2025_bctc.csv",
+    "note": "0-1 scale growth rate"
+  },
+  {
+    "id": 109,
+    "question": "Doanh thu thuần của MWG (MWG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)",
+    "answer": 0.1688,
+    "relevant_docs": [
+      "MWG_kqkd_2022",
+      "MWG_kqkd_2025"
+    ],
+    "relevant_tables": [
+      "MWG_kqkd_2022",
+      "MWG_kqkd_2025"
+    ],
+    "pandas_query": "import pandas as pd; s=float(pd.read_csv('data/MWG_2022_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); e=float(pd.read_csv('data/MWG_2025_bctc.csv').query(\"statement=='KQKD'\").query(\"line_item=='Doanh thu thuần'\")['value'].values[0]); result=round((e-s)/s,4)",
+    "csv_path": "data/MWG_2025_bctc.csv",
+    "note": "0-1 scale growth rate"
+  }
+]

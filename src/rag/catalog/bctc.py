@@ -1,7 +1,10 @@
 """Catalog builder for BCTC competition data.
 
-Scans a directory for CSV files named {TICKER}_{TYPE}_{YEAR}.csv
-and generates a catalog.json index used by the retrieval pipeline.
+Scans a directory for CSV files named {TICKER}_{YEAR}_bctc.csv (long format:
+one file per company-year, columns = [company, year, statement, line_item, value]).
+Each file expands into up to 3 catalog entries (CDKT / KQKD / LCTT), all
+pointing to the same csv_path but with distinct `doc_id`, `report_type`, and
+a row-level `statement` filter hint for the solver.
 """
 from __future__ import annotations
 
@@ -10,44 +13,47 @@ import json
 import re
 from pathlib import Path
 
-REPORT_TYPE_MAP: dict[str, tuple[str, str]] = {
-    "bcdk": ("balance_sheet",    "Bảng cân đối kế toán"),
-    "kqkd": ("income_statement", "Báo cáo kết quả kinh doanh"),
-    "lctt": ("cash_flow",        "Báo cáo lưu chuyển tiền tệ"),
-    "tm":   ("notes",            "Thuyết minh BCTC"),
+STATEMENT_TO_META: dict[str, tuple[str, str, str]] = {
+    # statement value (in file) -> (code, report_type, report_type_vi)
+    "CDKT": ("cdkt", "balance_sheet",    "Bảng cân đối kế toán"),
+    "KQKD": ("kqkd", "income_statement", "Báo cáo kết quả kinh doanh"),
+    "LCTT": ("lctt", "cash_flow",        "Báo cáo lưu chuyển tiền tệ"),
 }
 
-KEYWORDS_BY_TYPE: dict[str, list[str]] = {
-    "bcdk": ["tài sản", "nguồn vốn", "nợ phải trả", "vốn chủ sở hữu",
+KEYWORDS_BY_CODE: dict[str, list[str]] = {
+    "cdkt": ["tài sản", "nguồn vốn", "nợ phải trả", "vốn chủ sở hữu",
              "hàng tồn kho", "tiền", "cân đối kế toán"],
     "kqkd": ["doanh thu", "lợi nhuận", "giá vốn", "chi phí", "thuế",
              "EPS", "lãi cổ phiếu", "kết quả kinh doanh"],
     "lctt": ["lưu chuyển tiền", "tiền thuần", "hoạt động đầu tư",
              "hoạt động tài chính", "hoạt động kinh doanh"],
-    "tm":   ["thuyết minh", "chú thích", "giải trình"],
 }
 
 _FILENAME_RE = re.compile(
-    r"^(?P<ticker>[A-Z0-9]+)_(?P<type>bcdk|kqkd|lctt|tm)_(?P<year>\d{4})\.csv$",
+    r"^(?P<ticker>[A-Z0-9]+)_(?P<year>\d{4})_bctc\.csv$",
     re.IGNORECASE,
 )
 
-_STANDARD_COLUMNS = ["chi_tieu", "ma_so", "thuyet_minh", "nam_nay", "nam_truoc"]
+_STANDARD_COLUMNS = ["company", "year", "statement", "line_item", "value"]
 
 
 def _parse_filename(path: Path) -> dict | None:
     m = _FILENAME_RE.match(path.name)
     if not m:
         return None
-    report_code = m.group("type").lower()
-    report_type, report_type_vi = REPORT_TYPE_MAP[report_code]
     return {
-        "ticker":         m.group("ticker").upper(),
-        "report_code":    report_code,
-        "report_type":    report_type,
-        "report_type_vi": report_type_vi,
-        "year":           int(m.group("year")),
+        "ticker": m.group("ticker").upper(),
+        "year":   int(m.group("year")),
     }
+
+
+def _statements_in_file(csv_path: Path) -> list[str]:
+    try:
+        import pandas as pd
+        df = pd.read_csv(csv_path, usecols=["statement"])
+        return [s for s in df["statement"].dropna().unique().tolist() if s in STATEMENT_TO_META]
+    except Exception:
+        return list(STATEMENT_TO_META)
 
 
 def _read_columns(csv_path: Path) -> list[str]:
@@ -60,7 +66,7 @@ def _read_columns(csv_path: Path) -> list[str]:
 
 
 def build_catalog(data_dir: str | Path, output_path: str | Path | None = None) -> list[dict]:
-    """Scan data_dir for {TICKER}_{TYPE}_{YEAR}.csv, return catalog entries."""
+    """Scan data_dir for {TICKER}_{YEAR}_bctc.csv, emit 1 entry per (file × statement)."""
     data_dir = Path(data_dir)
     if not data_dir.exists():
         raise FileNotFoundError(f"data_dir not found: {data_dir}")
@@ -71,22 +77,23 @@ def build_catalog(data_dir: str | Path, output_path: str | Path | None = None) -
         if not parsed:
             continue
 
-        ticker      = parsed["ticker"]
-        report_code = parsed["report_code"]
-        year        = parsed["year"]
-        doc_id      = f"{ticker}_{report_code}_{year}"
+        ticker  = parsed["ticker"]
+        year    = parsed["year"]
+        columns = _read_columns(csv_path)
 
-        entry = {
-            "doc_id":         doc_id,
-            "company":        ticker,
-            "year":           year,
-            "report_type":    parsed["report_type"],
-            "report_type_vi": parsed["report_type_vi"],
-            "csv_path":       f"data/{csv_path.name}",
-            "columns":        _read_columns(csv_path),
-            "keywords":       KEYWORDS_BY_TYPE[report_code],
-        }
-        entries.append(entry)
+        for statement in _statements_in_file(csv_path):
+            code, report_type, report_type_vi = STATEMENT_TO_META[statement]
+            entries.append({
+                "doc_id":         f"{ticker}_{code}_{year}",
+                "company":        ticker,
+                "year":           year,
+                "statement":      statement,
+                "report_type":    report_type,
+                "report_type_vi": report_type_vi,
+                "csv_path":       f"data/{csv_path.name}",
+                "columns":        columns,
+                "keywords":       KEYWORDS_BY_CODE[code],
+            })
 
     if output_path:
         output_path = Path(output_path)

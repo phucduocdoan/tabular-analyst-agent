@@ -27,9 +27,9 @@ def test_index_file_marks_ready_on_success(tmp_path):
     async def fake_upsert(*args, **kwargs):
         return None
 
+    fake_entry = {"description": "desc", "keywords": ["k1", "col_a"], "key_items": ["v1"]}
     with patch.object(sessions_mod, "WorkbookProfiler") as mock_prof, \
-         patch.object(sessions_mod, "_compact_profile", return_value={"x": 1}), \
-         patch.object(sessions_mod, "_llm_describe", return_value=("desc", ["k1"])), \
+         patch.object(sessions_mod, "build_catalog_entry", return_value=fake_entry), \
          patch.object(sessions_mod, "get_catalog_llm", return_value=MagicMock()), \
          patch.object(sessions_mod, "get_embeddings", return_value=FakeEmbeddings()), \
          patch.object(sessions_mod.catalog_store, "upsert", side_effect=fake_upsert), \

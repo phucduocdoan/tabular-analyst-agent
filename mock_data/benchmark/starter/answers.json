@@ -1,0 +1,288 @@
+[
+  {
+    "id": 1,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 61782609528445.0,
+    "relevant_docs": [
+      "VNM_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "VNM_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VNM_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/VNM_2024_bctc.csv"
+  },
+  {
+    "id": 2,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2023 là bao nhiêu VNĐ?",
+    "answer": 60368915511505.0,
+    "relevant_docs": [
+      "VNM_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "VNM_kqkd_2023"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VNM_2023_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/VNM_2023_bctc.csv"
+  },
+  {
+    "id": 3,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 62848794351367.0,
+    "relevant_docs": [
+      "FPT_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/FPT_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/FPT_2024_bctc.csv"
+  },
+  {
+    "id": 4,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2023 là bao nhiêu VNĐ?",
+    "answer": 52617900827385.0,
+    "relevant_docs": [
+      "FPT_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2023"
+    ],
+    "pandas_query": "df=pd.read_csv('data/FPT_2023_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/FPT_2023_bctc.csv"
+  },
+  {
+    "id": 5,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 138855112131387.0,
+    "relevant_docs": [
+      "HPG_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "HPG_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/HPG_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/HPG_2024_bctc.csv"
+  },
+  {
+    "id": 6,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2023 là bao nhiêu VNĐ?",
+    "answer": 118953027893654.0,
+    "relevant_docs": [
+      "HPG_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "HPG_kqkd_2023"
+    ],
+    "pandas_query": "df=pd.read_csv('data/HPG_2023_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/HPG_2023_bctc.csv"
+  },
+  {
+    "id": 7,
+    "question": "Doanh thu thuần của MWG (MWG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 134341152848802.0,
+    "relevant_docs": [
+      "MWG_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "MWG_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/MWG_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/MWG_2024_bctc.csv"
+  },
+  {
+    "id": 8,
+    "question": "Doanh thu thuần của MWG (MWG) năm 2023 là bao nhiêu VNĐ?",
+    "answer": 118279788455442.0,
+    "relevant_docs": [
+      "MWG_kqkd_2023"
+    ],
+    "relevant_tables": [
+      "MWG_kqkd_2023"
+    ],
+    "pandas_query": "df=pd.read_csv('data/MWG_2023_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Doanh thu thuần')]['value'].values[0])",
+    "csv_path": "data/MWG_2023_bctc.csv"
+  },
+  {
+    "id": 9,
+    "question": "Lợi nhuận gộp của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 25590176323124.0,
+    "relevant_docs": [
+      "VNM_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "VNM_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VNM_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Lợi nhuận gộp')]['value'].values[0])",
+    "csv_path": "data/VNM_2024_bctc.csv"
+  },
+  {
+    "id": 10,
+    "question": "Lợi nhuận gộp của FPT (FPT) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 23698348369916.0,
+    "relevant_docs": [
+      "FPT_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "FPT_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/FPT_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Lợi nhuận gộp')]['value'].values[0])",
+    "csv_path": "data/FPT_2024_bctc.csv"
+  },
+  {
+    "id": 11,
+    "question": "Lợi nhuận gộp của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 18497549127684.0,
+    "relevant_docs": [
+      "HPG_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "HPG_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/HPG_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Lợi nhuận gộp')]['value'].values[0])",
+    "csv_path": "data/HPG_2024_bctc.csv"
+  },
+  {
+    "id": 12,
+    "question": "Lợi nhuận gộp của MWG (MWG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 27499210077021.0,
+    "relevant_docs": [
+      "MWG_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "MWG_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/MWG_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Lợi nhuận gộp')]['value'].values[0])",
+    "csv_path": "data/MWG_2024_bctc.csv"
+  },
+  {
+    "id": 13,
+    "question": "Tổng tài sản của Vinamilk (VNM) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 55049061537061.0,
+    "relevant_docs": [
+      "VNM_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "VNM_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VNM_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='TỔNG CỘNG TÀI SẢN')]['value'].values[0])",
+    "csv_path": "data/VNM_2024_bctc.csv"
+  },
+  {
+    "id": 14,
+    "question": "Tổng tài sản của FPT (FPT) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 71999995678620.0,
+    "relevant_docs": [
+      "FPT_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "FPT_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/FPT_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='TỔNG CỘNG TÀI SẢN')]['value'].values[0])",
+    "csv_path": "data/FPT_2024_bctc.csv"
+  },
+  {
+    "id": 15,
+    "question": "Tổng tài sản của Hoà Phát (HPG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 224489707553981.0,
+    "relevant_docs": [
+      "HPG_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "HPG_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/HPG_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='TỔNG CỘNG TÀI SẢN')]['value'].values[0])",
+    "csv_path": "data/HPG_2024_bctc.csv"
+  },
+  {
+    "id": 16,
+    "question": "Tổng tài sản của MWG (MWG) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 70437775721604.0,
+    "relevant_docs": [
+      "MWG_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "MWG_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/MWG_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='TỔNG CỘNG TÀI SẢN')]['value'].values[0])",
+    "csv_path": "data/MWG_2024_bctc.csv"
+  },
+  {
+    "id": 17,
+    "question": "Tiền và tương đương tiền của Vinamilk (VNM) cuối năm 2024 là bao nhiêu VNĐ?",
+    "answer": 2225943732075.0,
+    "relevant_docs": [
+      "VNM_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "VNM_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VNM_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='Tiền và tương đương tiền')]['value'].values[0])",
+    "csv_path": "data/VNM_2024_bctc.csv"
+  },
+  {
+    "id": 18,
+    "question": "Tiền và tương đương tiền của FPT (FPT) cuối năm 2024 là bao nhiêu VNĐ?",
+    "answer": 9315440438884.0,
+    "relevant_docs": [
+      "FPT_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "FPT_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/FPT_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='Tiền và tương đương tiền')]['value'].values[0])",
+    "csv_path": "data/FPT_2024_bctc.csv"
+  },
+  {
+    "id": 19,
+    "question": "Tiền và tương đương tiền của Hoà Phát (HPG) cuối năm 2024 là bao nhiêu VNĐ?",
+    "answer": 6887646139852.0,
+    "relevant_docs": [
+      "HPG_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "HPG_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/HPG_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='Tiền và tương đương tiền')]['value'].values[0])",
+    "csv_path": "data/HPG_2024_bctc.csv"
+  },
+  {
+    "id": 20,
+    "question": "Tiền và tương đương tiền của MWG (MWG) cuối năm 2024 là bao nhiêu VNĐ?",
+    "answer": 4897331540730.0,
+    "relevant_docs": [
+      "MWG_cdkt_2024"
+    ],
+    "relevant_tables": [
+      "MWG_cdkt_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/MWG_2024_bctc.csv'); result=float(df[(df['statement']=='CDKT')&(df['line_item']=='Tiền và tương đương tiền')]['value'].values[0])",
+    "csv_path": "data/MWG_2024_bctc.csv"
+  },
+  {
+    "id": 21,
+    "question": "Thu nhập lãi thuần của Vietcombank (VCB) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 55405735000000.0,
+    "relevant_docs": [
+      "VCB_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "VCB_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VCB_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Thu nhập lãi thuần')]['value'].values[0])",
+    "csv_path": "data/VCB_2024_bctc.csv"
+  },
+  {
+    "id": 22,
+    "question": "Lợi nhuận sau thuế của Vietcombank (VCB) năm 2024 là bao nhiêu VNĐ?",
+    "answer": 33853117000000.0,
+    "relevant_docs": [
+      "VCB_kqkd_2024"
+    ],
+    "relevant_tables": [
+      "VCB_kqkd_2024"
+    ],
+    "pandas_query": "df=pd.read_csv('data/VCB_2024_bctc.csv'); result=float(df[(df['statement']=='KQKD')&(df['line_item']=='Lợi nhuận sau thuế')]['value'].values[0])",
+    "csv_path": "data/VCB_2024_bctc.csv"
+  }
+]

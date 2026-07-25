@@ -1,12 +1,14 @@
-"""Chat retrieve_fn — multi-query + HyDE + RRF fusion, plus edge cases."""
+"""Chat retrieve_fn — multi-query + HyDE + RRF fusion, plus edge cases (paradedb backend)."""
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import rag.retriever.paradedb as paradedb
 
 
-def test_pgvector_retrieve_fn_fuses_multi_queries():
-    from api.deps import make_pgvector_retrieve_fn
+def test_paradedb_retrieve_fn_fuses_multi_queries():
+    from rag.retriever.paradedb import make_paradedb_retrieve_fn
 
     embed_calls = []
 
@@ -15,57 +17,56 @@ def test_pgvector_retrieve_fn_fuses_multi_queries():
             embed_calls.append(list(texts))
             return [[float(i)] * 4 for i, _ in enumerate(texts)]
 
-    search_calls = []
+    query_calls = []
+    pools = [
+        [{"csv_path": "shared.csv", "description": "S", "score": 0.9},
+         {"csv_path": "only_a.csv", "description": "A", "score": 0.5}],
+        [{"csv_path": "only_b.csv", "description": "B", "score": 0.8},
+         {"csv_path": "shared.csv", "description": "S", "score": 0.6}],
+        [{"csv_path": "only_c.csv", "description": "C", "score": 0.7},
+         {"csv_path": "shared.csv", "description": "S", "score": 0.4}],
+    ]
 
-    async def fake_search(session_id, embedding, top_k=5):
-        search_calls.append((session_id, tuple(embedding), top_k))
-        idx = int(embedding[0])
-        pools = [
-            [{"csv_path": "shared.csv", "description": "S"},
-             {"csv_path": "only_a.csv", "description": "A"}],
-            [{"csv_path": "only_b.csv", "description": "B"},
-             {"csv_path": "shared.csv", "description": "S"}],
-            [{"csv_path": "only_c.csv", "description": "C"},
-             {"csv_path": "shared.csv", "description": "S"}],
-        ]
+    async def fake_query_one(self, q, emb, fetch, top_k):
+        idx = len(query_calls)
+        query_calls.append((self._session_id, q))
         return pools[idx % len(pools)]
 
-    with patch("api.deps.get_embeddings", return_value=FakeEmbeddings()), \
-         patch("api.deps.catalog_store.search", side_effect=fake_search):
-        fn = make_pgvector_retrieve_fn("sess-1")
+    with patch("rag.retriever.paradedb.get_embeddings", return_value=FakeEmbeddings()), \
+         patch.object(paradedb.ParadeDBHybridRetriever, "_query_one", fake_query_one):
+        fn = make_paradedb_retrieve_fn("sess-1")
         result = asyncio.run(fn(
             queries=["rewritten q", "variant 1", "variant 1"],
             hyde_text="hyde answer",
             top_k=3,
         ))
 
-    # embed_documents called once with the deduped list of texts.
+    # embed_documents called once with deduped texts (variant 1 deduped)
     assert len(embed_calls) == 1
     assert embed_calls[0] == ["rewritten q", "variant 1", "hyde answer"]
-    # One search per unique embedding.
-    assert len(search_calls) == 3
-    assert all(sid == "sess-1" for sid, _, _ in search_calls)
-    assert all(tk == 6 for _, _, tk in search_calls)
+    # One SQL call per unique text
+    assert len(query_calls) == 3
+    assert all(sid == "sess-1" for sid, _ in query_calls)
 
     paths = [r["csv_path"] for r in result]
     assert paths[0] == "shared.csv"
 
 
-def test_pgvector_retrieve_fn_returns_empty_when_no_queries():
-    from api.deps import make_pgvector_retrieve_fn
+def test_paradedb_retrieve_fn_returns_empty_when_no_queries():
+    from rag.retriever.paradedb import make_paradedb_retrieve_fn
 
-    with patch("api.deps.get_embeddings") as mock_emb, \
-         patch("api.deps.catalog_store.search") as mock_search:
-        fn = make_pgvector_retrieve_fn("sess-x")
+    with patch("rag.retriever.paradedb.get_embeddings") as mock_emb, \
+         patch.object(paradedb.ParadeDBHybridRetriever, "_query_one") as mock_query:
+        fn = make_paradedb_retrieve_fn("sess-x")
         result = asyncio.run(fn(queries=[], hyde_text=None, top_k=5))
 
     assert result == []
     mock_emb.assert_not_called()
-    mock_search.assert_not_called()
+    mock_query.assert_not_called()
 
 
-def test_pgvector_retrieve_fn_ignores_empty_hyde_and_whitespace():
-    from api.deps import make_pgvector_retrieve_fn
+def test_paradedb_retrieve_fn_ignores_empty_hyde_and_whitespace():
+    from rag.retriever.paradedb import make_paradedb_retrieve_fn
 
     embed_calls = []
 
@@ -74,19 +75,19 @@ def test_pgvector_retrieve_fn_ignores_empty_hyde_and_whitespace():
             embed_calls.append(list(texts))
             return [[0.1] * 4 for _ in texts]
 
-    async def fake_search(session_id, embedding, top_k=5):
-        return [{"csv_path": "a.csv", "description": "A"}]
+    async def fake_query_one(self, q, emb, fetch, top_k):
+        return [{"csv_path": "a.csv", "description": "A", "score": 0.9}]
 
-    with patch("api.deps.get_embeddings", return_value=FakeEmbeddings()), \
-         patch("api.deps.catalog_store.search", side_effect=fake_search):
-        fn = make_pgvector_retrieve_fn("sess-2")
+    with patch("rag.retriever.paradedb.get_embeddings", return_value=FakeEmbeddings()), \
+         patch.object(paradedb.ParadeDBHybridRetriever, "_query_one", fake_query_one):
+        fn = make_paradedb_retrieve_fn("sess-2")
         asyncio.run(fn(queries=["query", "   ", ""], hyde_text="", top_k=3))
 
     assert embed_calls == [["query"]]
 
 
-def test_pgvector_retrieve_fn_dedupes_repeated_hyde_matching_query():
-    from api.deps import make_pgvector_retrieve_fn
+def test_paradedb_retrieve_fn_dedupes_repeated_hyde_matching_query():
+    from rag.retriever.paradedb import make_paradedb_retrieve_fn
 
     embed_calls = []
 
@@ -95,12 +96,13 @@ def test_pgvector_retrieve_fn_dedupes_repeated_hyde_matching_query():
             embed_calls.append(list(texts))
             return [[0.1] * 4 for _ in texts]
 
-    async def fake_search(session_id, embedding, top_k=5):
-        return [{"csv_path": "a.csv", "description": "A"}]
+    async def fake_query_one(self, q, emb, fetch, top_k):
+        return [{"csv_path": "a.csv", "description": "A", "score": 0.9}]
 
-    with patch("api.deps.get_embeddings", return_value=FakeEmbeddings()), \
-         patch("api.deps.catalog_store.search", side_effect=fake_search):
-        fn = make_pgvector_retrieve_fn("sess-3")
+    with patch("rag.retriever.paradedb.get_embeddings", return_value=FakeEmbeddings()), \
+         patch.object(paradedb.ParadeDBHybridRetriever, "_query_one", fake_query_one):
+        fn = make_paradedb_retrieve_fn("sess-3")
         asyncio.run(fn(queries=["same"], hyde_text="same", top_k=3))
 
+    # "same" appears in both queries and hyde_text — should dedupe to one text
     assert embed_calls == [["same"]]

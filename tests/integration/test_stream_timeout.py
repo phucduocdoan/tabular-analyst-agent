@@ -16,7 +16,7 @@ def test_stream_yields_timeout_error_when_graph_hangs():
     mock_model.bind_tools.return_value = mock_model
 
     with patch("agents.tabular_agent.agent.get_chat_model", return_value=mock_model), \
-         patch("agents.tabular_agent.tools.registry.execute_python_code"), \
+         patch("agents.tabular_agent.pandas_solver.agent.get_codegen_llm", return_value=mock_model), \
          patch("agents.tabular_agent.agent.settings.agent_stream_timeout_seconds", 0.1):
         agent = TabularAgent(session_id="test_stream_timeout")
         agent._graph = MagicMock()

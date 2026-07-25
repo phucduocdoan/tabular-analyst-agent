@@ -12,6 +12,11 @@ from config import settings
 
 _SAFE_SESSION = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _RESULT_MARKER = "__AGENT_RESULT_JSON__="
+_PROFILER_SRC = Path(__file__).parent / "profiler.py"
+
+
+def stage_profiler(workspace: Path) -> None:
+    stage_workspace_file(_PROFILER_SRC, workspace / "_profiler.py")
 
 
 class SandboxError(RuntimeError):

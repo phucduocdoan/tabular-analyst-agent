@@ -10,7 +10,7 @@ import traceback
 
 import pandas as pd
 
-from eval.score_answer import answer_accuracy
+from eval.score_answer import _to_float, answer_accuracy
 
 
 def _patch_paths(code: str, data_dir: str) -> str:
@@ -39,7 +39,10 @@ def run_pandas_code(code: str, data_dir: str = "mock_data") -> tuple[float | Non
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "<pandas_query>", "exec"), local_ns)  # noqa: S102
         if "result" in local_ns:
-            return float(local_ns["result"]), None
+            val = _to_float(local_ns["result"])
+            if val is None:
+                return None, f"result could not be converted to float: {local_ns['result']!r}"
+            return val, None
         return None, "No 'result' variable found."
     except Exception:
         return None, traceback.format_exc()
@@ -62,7 +65,8 @@ def execution_accuracy_score(
             per_question.append({"id": qid, "correct": False, "result": None, "error": "missing code or gold"})
             continue
         result, error = run_pandas_code(code, data_dir)
-        ok = bool(not error and result is not None and answer_accuracy(result, float(gold), tolerance))
+        gold_f = _to_float(gold)
+        ok = bool(not error and result is not None and gold_f is not None and answer_accuracy(result, gold_f, tolerance))
         if ok:
             correct += 1
         per_question.append({"id": qid, "correct": ok, "result": result, "gold": gold, "error": error})

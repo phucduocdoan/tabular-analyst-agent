@@ -21,7 +21,7 @@ def test_parsed_query_fields():
 def test_retrieved_table_fields():
     t = RetrievedTable(
         doc_id="VNM_kqkd_2024",
-        csv_path="data/VNM_kqkd_2024.csv",
+        csv_path="data/VNM_2024_bctc.csv",
         score=0.85,
         report_type="income_statement",
     )
@@ -34,11 +34,9 @@ def test_fresh_turn_state_resets_per_query_scratch_fields():
 
     state = _fresh_turn_state()
 
-    assert state["attempt"] == 0
     assert state["last_result"] is None
     assert state["last_code"] is None
     assert state["last_error"] is None
-    assert state["tool_guard_count"] == 0
     assert state["rewritten_query"] == ""
     assert state["hypothetical_answer"] == ""
     assert state["multi_queries"] == []

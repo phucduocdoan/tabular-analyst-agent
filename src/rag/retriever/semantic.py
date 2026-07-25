@@ -32,11 +32,10 @@ class _STEmbeddings:
 
 
 class _GeminiEmbeddings:
-    def __init__(self, model_name: str, google_api_key: str) -> None:
+    def __init__(self, model_name: str) -> None:
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
         self._model = GoogleGenerativeAIEmbeddings(
             model=model_name,
-            google_api_key=google_api_key,
         )
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -55,7 +54,6 @@ def get_embeddings() -> Embeddings:
     if _use_gemini_embeddings(settings.embedding_model):
         return _GeminiEmbeddings(
             model_name=settings.embedding_model,
-            google_api_key=settings.google_api_key,
         )
     return _STEmbeddings(
         model_name=settings.embedding_model,

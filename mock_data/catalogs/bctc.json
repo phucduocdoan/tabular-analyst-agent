@@ -1,0 +1,1482 @@
+[
+  {
+    "doc_id": "FPT_cdkt_2022",
+    "company": "FPT",
+    "year": 2022,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/FPT_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "FPT_kqkd_2022",
+    "company": "FPT",
+    "year": 2022,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/FPT_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_lctt_2022",
+    "company": "FPT",
+    "year": 2022,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/FPT_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_cdkt_2023",
+    "company": "FPT",
+    "year": 2023,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/FPT_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "FPT_kqkd_2023",
+    "company": "FPT",
+    "year": 2023,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/FPT_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_lctt_2023",
+    "company": "FPT",
+    "year": 2023,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/FPT_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_cdkt_2024",
+    "company": "FPT",
+    "year": 2024,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/FPT_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "FPT_kqkd_2024",
+    "company": "FPT",
+    "year": 2024,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/FPT_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_lctt_2024",
+    "company": "FPT",
+    "year": 2024,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/FPT_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_cdkt_2025",
+    "company": "FPT",
+    "year": 2025,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/FPT_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "FPT_kqkd_2025",
+    "company": "FPT",
+    "year": 2025,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/FPT_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "FPT_lctt_2025",
+    "company": "FPT",
+    "year": 2025,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/FPT_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_cdkt_2022",
+    "company": "HPG",
+    "year": 2022,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/HPG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "HPG_kqkd_2022",
+    "company": "HPG",
+    "year": 2022,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/HPG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_lctt_2022",
+    "company": "HPG",
+    "year": 2022,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/HPG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_cdkt_2023",
+    "company": "HPG",
+    "year": 2023,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/HPG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "HPG_kqkd_2023",
+    "company": "HPG",
+    "year": 2023,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/HPG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_lctt_2023",
+    "company": "HPG",
+    "year": 2023,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/HPG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_cdkt_2024",
+    "company": "HPG",
+    "year": 2024,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/HPG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "HPG_kqkd_2024",
+    "company": "HPG",
+    "year": 2024,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/HPG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_lctt_2024",
+    "company": "HPG",
+    "year": 2024,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/HPG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_cdkt_2025",
+    "company": "HPG",
+    "year": 2025,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/HPG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "HPG_kqkd_2025",
+    "company": "HPG",
+    "year": 2025,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/HPG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "HPG_lctt_2025",
+    "company": "HPG",
+    "year": 2025,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/HPG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_cdkt_2022",
+    "company": "MWG",
+    "year": 2022,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/MWG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "MWG_kqkd_2022",
+    "company": "MWG",
+    "year": 2022,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/MWG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_lctt_2022",
+    "company": "MWG",
+    "year": 2022,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/MWG_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_cdkt_2023",
+    "company": "MWG",
+    "year": 2023,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/MWG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "MWG_kqkd_2023",
+    "company": "MWG",
+    "year": 2023,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/MWG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_lctt_2023",
+    "company": "MWG",
+    "year": 2023,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/MWG_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_cdkt_2024",
+    "company": "MWG",
+    "year": 2024,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/MWG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "MWG_kqkd_2024",
+    "company": "MWG",
+    "year": 2024,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/MWG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_lctt_2024",
+    "company": "MWG",
+    "year": 2024,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/MWG_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_cdkt_2025",
+    "company": "MWG",
+    "year": 2025,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/MWG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "MWG_kqkd_2025",
+    "company": "MWG",
+    "year": 2025,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/MWG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "MWG_lctt_2025",
+    "company": "MWG",
+    "year": 2025,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/MWG_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_cdkt_2022",
+    "company": "VCB",
+    "year": 2022,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VCB_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VCB_kqkd_2022",
+    "company": "VCB",
+    "year": 2022,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VCB_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_lctt_2022",
+    "company": "VCB",
+    "year": 2022,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VCB_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_cdkt_2023",
+    "company": "VCB",
+    "year": 2023,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VCB_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VCB_kqkd_2023",
+    "company": "VCB",
+    "year": 2023,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VCB_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_lctt_2023",
+    "company": "VCB",
+    "year": 2023,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VCB_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_cdkt_2024",
+    "company": "VCB",
+    "year": 2024,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VCB_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VCB_kqkd_2024",
+    "company": "VCB",
+    "year": 2024,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VCB_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_lctt_2024",
+    "company": "VCB",
+    "year": 2024,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VCB_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_cdkt_2025",
+    "company": "VCB",
+    "year": 2025,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VCB_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VCB_kqkd_2025",
+    "company": "VCB",
+    "year": 2025,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VCB_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VCB_lctt_2025",
+    "company": "VCB",
+    "year": 2025,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VCB_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_cdkt_2022",
+    "company": "VNM",
+    "year": 2022,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VNM_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2022",
+    "company": "VNM",
+    "year": 2022,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_lctt_2022",
+    "company": "VNM",
+    "year": 2022,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VNM_2022_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_cdkt_2023",
+    "company": "VNM",
+    "year": 2023,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VNM_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2023",
+    "company": "VNM",
+    "year": 2023,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_lctt_2023",
+    "company": "VNM",
+    "year": 2023,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VNM_2023_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_cdkt_2024",
+    "company": "VNM",
+    "year": 2024,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VNM_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2024",
+    "company": "VNM",
+    "year": 2024,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_lctt_2024",
+    "company": "VNM",
+    "year": 2024,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VNM_2024_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_cdkt_2025",
+    "company": "VNM",
+    "year": 2025,
+    "statement": "CDKT",
+    "report_type": "balance_sheet",
+    "report_type_vi": "Bảng cân đối kế toán",
+    "csv_path": "data/VNM_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "tài sản",
+      "nguồn vốn",
+      "nợ phải trả",
+      "vốn chủ sở hữu",
+      "hàng tồn kho",
+      "tiền",
+      "cân đối kế toán"
+    ]
+  },
+  {
+    "doc_id": "VNM_kqkd_2025",
+    "company": "VNM",
+    "year": 2025,
+    "statement": "KQKD",
+    "report_type": "income_statement",
+    "report_type_vi": "Báo cáo kết quả kinh doanh",
+    "csv_path": "data/VNM_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "doanh thu",
+      "lợi nhuận",
+      "giá vốn",
+      "chi phí",
+      "thuế",
+      "EPS",
+      "lãi cổ phiếu",
+      "kết quả kinh doanh"
+    ]
+  },
+  {
+    "doc_id": "VNM_lctt_2025",
+    "company": "VNM",
+    "year": 2025,
+    "statement": "LCTT",
+    "report_type": "cash_flow",
+    "report_type_vi": "Báo cáo lưu chuyển tiền tệ",
+    "csv_path": "data/VNM_2025_bctc.csv",
+    "columns": [
+      "company",
+      "year",
+      "statement",
+      "line_item",
+      "value"
+    ],
+    "keywords": [
+      "lưu chuyển tiền",
+      "tiền thuần",
+      "hoạt động đầu tư",
+      "hoạt động tài chính",
+      "hoạt động kinh doanh"
+    ]
+  }
+]

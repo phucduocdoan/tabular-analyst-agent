@@ -274,7 +274,9 @@ class WorkbookProfiler:
         if leading_zero_ratio > 0.5:
             base["dtype"] = "string"
             base["unique_count"] = int(non_null.nunique())
-            base["examples"] = [str(e) for e in non_null.unique()[:20].tolist()]
+            uniq = non_null.unique()
+            step = max(1, len(uniq) // 20)
+            base["examples"] = [str(e) for e in uniq[::step][:20].tolist()]
             return base
 
         numeric = pd.to_numeric(non_null.str.replace(",", "").str.replace(".", ""), errors="coerce")
@@ -303,6 +305,10 @@ class WorkbookProfiler:
 
         base["dtype"] = "string"
         base["unique_count"] = int(non_null.nunique())
-        examples = non_null.dropna().unique()[:20].tolist()
-        base["examples"] = [str(e) for e in examples]
+        uniq = non_null.dropna().unique()
+        _MAX_EXAMPLES = 40
+        if len(uniq) <= _MAX_EXAMPLES:
+            base["examples"] = [str(e) for e in uniq.tolist()]
+        else:
+            base["examples"] = [f"[{len(uniq)} unique values — gọi run_code để xem danh sách đầy đủ trước khi filter]"]
         return base
