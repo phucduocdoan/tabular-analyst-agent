@@ -1,9 +1,11 @@
-"""Graph retry: static validation failure on first attempt triggers repair loop."""
+"""REPL loop: sandbox error on first step triggers self-correction on next step."""
 from __future__ import annotations
 
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
+
+from langchain_core.messages import AIMessage
 
 
 _PROFILE = {
@@ -27,6 +29,15 @@ _PROFILE_RAW = json.dumps({
     "stderr": "",
 })
 
+_ERROR_RAW = json.dumps({
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "NameError: name 'bad_func' is not defined",
+    "has_result": False,
+    "result": None,
+    "result_type": None,
+})
+
 _EXECUTE_RAW = json.dumps({
     "exit_code": 0,
     "stdout": "10\n",
@@ -36,29 +47,30 @@ _EXECUTE_RAW = json.dumps({
     "result_type": "int",
 })
 
-_BAD_CODE = (
-    "import pandas as pd\n"
-    "df = pd.read_csv('data/outside.csv')\n"
-    "result = 1\n"
-)
+_BAD_CODE = "result = bad_func()"
 _GOOD_CODE = (
     "import pandas as pd\n"
     "df = pd.read_csv('data/orders.csv')\n"
-    "result = df['amount'].sum()\n"
+    "result = int(df['amount'].sum())\n"
     "print(result)\n"
 )
 
 
-def test_retry_on_static_validation_failure():
+def test_repl_loop_self_corrects_on_error():
     from agents.tabular_agent.pandas_solver.graph import build_solve_graph
 
-    model = MagicMock()
-    model.ainvoke = AsyncMock(side_effect=[
-        MagicMock(content=_BAD_CODE),
-        MagicMock(content=_GOOD_CODE),
+    # Step 1: LLM runs bad code → gets error back
+    # Step 2: LLM runs good code → gets result → loop breaks (no 3rd call needed)
+    bound_mock = MagicMock()
+    bound_mock.ainvoke = AsyncMock(side_effect=[
+        AIMessage(content="", tool_calls=[{"name": "run_code", "args": {"code": _BAD_CODE}, "id": "tc1"}]),
+        AIMessage(content="", tool_calls=[{"name": "run_code", "args": {"code": _GOOD_CODE}, "id": "tc2"}]),
     ])
 
-    graph = build_solve_graph(model, profile_cache={}, max_retries=2)
+    model = MagicMock()
+    model.bind_tools = MagicMock(return_value=bound_mock)
+
+    graph = build_solve_graph(model, profile_cache={})
 
     state = {
         "session_id": "sess-retry",
@@ -75,7 +87,7 @@ def test_retry_on_static_validation_failure():
         ), patch(
             "agents.tabular_agent.pandas_solver.node.execute_python_code",
             new_callable=AsyncMock,
-            return_value=_EXECUTE_RAW,
+            side_effect=[_ERROR_RAW, _EXECUTE_RAW],
         ):
             return await graph.ainvoke(state)
 
@@ -83,8 +95,5 @@ def test_retry_on_static_validation_failure():
 
     assert result_state["result"] == 10
     assert result_state["error"] is None
-    assert result_state["attempt"] == 2
-    # second call should carry the prior error in the user message
-    second_call_args = model.ainvoke.await_args_list[1][0][0]
-    human_content = second_call_args[1].content
-    assert "path_not_allowed" in human_content
+    # LLM called 2 times: bad code (error) → good code (result) → early break
+    assert bound_mock.ainvoke.await_count == 2

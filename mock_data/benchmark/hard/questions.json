@@ -1,0 +1,38 @@
+[
+  {
+    "id": 101,
+    "question": "Doanh thu thuần của Vinamilk (VNM) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 102,
+    "question": "Doanh thu thuần của FPT (FPT) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 103,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) năm 2024 tăng hay giảm so với năm 2023? Chênh lệch bao nhiêu VNĐ? (dương = tăng, âm = giảm)"
+  },
+  {
+    "id": 104,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của Vinamilk (VNM) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 105,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của FPT (FPT) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 106,
+    "question": "Tỷ lệ lợi nhuận gộp (gross margin) của MWG (MWG) năm 2024 là bao nhiêu? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 107,
+    "question": "Doanh thu thuần của FPT (FPT) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 108,
+    "question": "Doanh thu thuần của Hoà Phát (HPG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  },
+  {
+    "id": 109,
+    "question": "Doanh thu thuần của MWG (MWG) tăng trưởng bao nhiêu từ năm 2022 đến 2025? (kết quả dạng thập phân, làm tròn 4 chữ số)"
+  }
+]

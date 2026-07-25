@@ -48,11 +48,17 @@ _CODE = (
 
 def test_evidence_propagates_through_solve_state():
     from agents.tabular_agent.pandas_solver.graph import build_solve_graph
+    from langchain_core.messages import AIMessage
 
+    bound_mock = MagicMock()
+    # First call returns code → result is found → loop breaks (no second call needed)
+    bound_mock.ainvoke = AsyncMock(side_effect=[
+        AIMessage(content="", tool_calls=[{"name": "run_code", "args": {"code": _CODE}, "id": "tc1"}]),
+    ])
     model = MagicMock()
-    model.ainvoke = AsyncMock(return_value=MagicMock(content=_CODE))
+    model.bind_tools = MagicMock(return_value=bound_mock)
 
-    graph = build_solve_graph(model, profile_cache={}, max_retries=0)
+    graph = build_solve_graph(model, profile_cache={})
 
     state = {
         "session_id": "sess-evidence",

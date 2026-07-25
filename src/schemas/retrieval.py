@@ -10,6 +10,7 @@ class CatalogEntry(BaseModel):
     report_type: str
     report_type_vi: str
     csv_path: str
+    statement: str = ""
     keywords: list[str] = Field(default_factory=list)
     key_items: list[str] = Field(default_factory=list)
     page: int | None = None

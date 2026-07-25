@@ -42,7 +42,7 @@ flowchart LR
 
 ## 2. LangGraph — `agents/tabular_agent/graph.py`
 
-Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`). Sub-graph `PandasSolver` được invoke qua `ainvoke` từ node `solve`.
+Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `format_answer`, `chitchat`) hoặc bên trong sub-graph (`repl_loop`). Sub-graph `PandasSolver` được invoke qua `ainvoke` từ node `solve`.
 
 ### Orchestrator flow
 
@@ -71,12 +71,10 @@ flowchart TD
 ```mermaid
 flowchart TD
     SSTART([START]) --> PROF[profile_and_ground]
-    PROF --> CODE[codegen]
-    CODE --> VC[validate_code]
-    VC --> EXEC[execute_code]
-    EXEC --> VR[validate_result]
-    VR -->|error, attempt < max_retries| CODE
-    VR -->|ok or attempt >= max| SEND([END])
+    PROF -->|all profiles failed| SEND([END])
+    PROF -->|ok| REPL[repl_loop]
+    REPL --> VR[validate_result]
+    VR --> SEND([END])
 ```
 
 ### Các node — orchestrator
@@ -97,12 +95,10 @@ flowchart TD
 | Node | Đầu vào | Đầu ra | LLM calls |
 |---|---|---|---|
 | `profile_and_ground` | `tables` (từ retrieval) | compact schema context + profile cache | 0 |
-| `codegen` | question + schema context (+ `error` nếu retry) | `code` (Pandas script) | 1 (`get_codegen_llm`, low-temp) |
-| `validate_code` | `code` | pass or `error` (AST whitelist, scoped `read_csv`, require `result`) | 0 |
-| `execute_code` | `code` | `result` hoặc `error` (sandbox exec) | 0 |
-| `validate_result` | `result` | pass hoặc `error` (`guard_result` lift `result` + `evidence` from stdout; reject None/NaN/Inf/non-zero exit) | 0 |
+| `repl_loop` | question + schema context | `payload` (sandbox JSON) + `code` (last successful) | 1–`REPL_MAX_STEPS` (LLM gọi tool `run_code`, tự sửa qua stdout/traceback) |
+| `validate_result` | `payload` | `result`, `evidence`, `source_files` hoặc `error` (`guard_result` reject None/NaN/Inf/non-zero exit) | 0 |
 
-Retry ≤ `max_retries` (default 2), quyết định bởi `route_after_validate_result` dựa vào `state["error"]` và `state["attempt"]`.
+Không còn retry loop — LLM tự sửa lỗi qua ToolMessage trong `repl_loop` (tối đa `REPL_MAX_STEPS = 8` bước).
 
 ### State
 
@@ -153,7 +149,6 @@ Các helper module (async function, KHÔNG phải `@tool`) trong `pandas_solver/
 |---|---|
 | `profile.py::profile_file_core` | Profile CSV/XLSX + content-hash cache |
 | `grounding.py` | Build compact schema context từ profile |
-| `validation.py` | AST whitelist import (`pandas`, `numpy`) + scoped `read_csv` path + require `result` assignment |
 | `guards.py::guard_result` | Lift `result` + trimmed stdout (`evidence`); reject `None` / NaN / Inf / non-zero exit |
 
 ---
@@ -329,15 +324,15 @@ src/
 │       ├── helpers.py
 │       └── pandas_solver/            # Compiled sub-graph invoked from orchestrator's `solve` node
 │           ├── agent.py            # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
-│           ├── graph.py            # build_solve_graph (max_retries=2)
-│           ├── node.py             # profile_and_ground, codegen, validate_code, execute_code, validate_result
-│           ├── state.py            # SolveState TypedDict
-│           ├── prompt.py           # get_codegen_system + GENERAL_DATA_RULES (+ optional BCTC)
+│           ├── graph.py            # build_solve_graph: profile_and_ground → repl_loop → validate_result
+│           ├── node.py             # make_profile_and_ground_node, make_repl_loop_node, validate_result_node
+│           ├── state.py            # SolveState TypedDict (+ payload, evidence, source_files)
+│           ├── prompt.py           # get_repl_system + GENERAL_DATA_RULES (+ optional BCTC)
 │           └── helpers/            # async functions (KHÔNG phải @tool)
 │               ├── profile.py     # profile_file_core (content-hash cache)
 │               ├── grounding.py   # compact schema context
-│               ├── validation.py  # AST whitelist + scoped read_csv + require `result`
-│               └── guards.py      # guard_result
+│               ├── guards.py      # guard_result (lift result + evidence from payload)
+│               └── validation.py  # AST whitelist (unused — legacy từ codegen flow)
 │
 ├── rag/
 │   ├── catalog/                    # bctc.py, general.py (build_catalog_entry + build_index_text), prompt.py (DESCRIBE)
