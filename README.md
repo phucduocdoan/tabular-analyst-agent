@@ -11,27 +11,16 @@ Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat stream
 **Indexing** (async, xảy ra khi upload file):
 
 ```mermaid
-%%{init: {'theme':'base', 'themeVariables': {'background':'#ffffff','primaryColor':'#ffffff','primaryBorderColor':'#333','lineColor':'#555','fontFamily':'sans-serif'}}}%%
 flowchart LR
     UP[/"Upload<br/>CSV / XLSX"/] --> PROF["profile<br/>schema + samples"]
     PROF --> DESC["LLM describe<br/>catalog entry"]
     DESC --> EMB["embed<br/>+ BM25 tokenize"]
     EMB --> DB[("ParadeDB<br/>pgvector + BM25")]
-
-    classDef io fill:#fff8dc,stroke:#b8860b,color:#111
-    classDef det fill:#f5f5f5,stroke:#555,color:#111
-    classDef llm fill:#e8f0ff,stroke:#3366cc,color:#111
-    classDef store fill:#eefbe8,stroke:#3a7d3a,color:#111
-    class UP io
-    class PROF,EMB det
-    class DESC llm
-    class DB store
 ```
 
 **Query** (mỗi lượt hỏi):
 
 ```mermaid
-%%{init: {'theme':'base', 'themeVariables': {'background':'#ffffff','primaryColor':'#ffffff','primaryBorderColor':'#333','lineColor':'#555','fontFamily':'sans-serif'}}}%%
 flowchart TD
     Q[/"Câu hỏi tiếng Việt"/] --> ENTRY{Workflow<br/>mode?}
     ENTRY -->|chat| ORCH["orchestrate<br/>resolve + phân loại action"]
@@ -51,17 +40,6 @@ flowchart TD
     FORMAT --> ANS[/"answer<br/>số / chuỗi / bool"/]
     DIRECT --> ANS
     NOFILES --> ANS
-
-    classDef io fill:#fff8dc,stroke:#b8860b,color:#111
-    classDef llm fill:#e8f0ff,stroke:#3366cc,color:#111
-    classDef det fill:#f5f5f5,stroke:#555,color:#111
-    classDef branch fill:#ffffff,stroke:#333,color:#111
-    class Q,ANS io
-    class ORCH,PLANQ,VERIFY,SOLVE,FORMAT llm
-    class RETR,DIRECT,NOFILES det
-    class ENTRY branch
-
-    linkStyle default stroke:#555,stroke-width:1.2px
 ```
 
 Graph là **deterministic LangGraph, không tool ở top-level**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong node `solve`, LLM gọi tool `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback (không còn sub-graph riêng). Chi tiết ở `docs/ARCHITECTURE.md` và lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
