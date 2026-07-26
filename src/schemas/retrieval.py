@@ -30,6 +30,8 @@ class RetrievedTable(BaseModel):
     csv_path: str
     score: float
     report_type: str
+    description: str = ""
+    keywords: list[str] = Field(default_factory=list)
 
 
 class PredictionOutput(BaseModel):

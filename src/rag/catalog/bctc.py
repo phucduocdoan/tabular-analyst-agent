@@ -90,6 +90,7 @@ def build_catalog(data_dir: str | Path, output_path: str | Path | None = None) -
                 "statement":      statement,
                 "report_type":    report_type,
                 "report_type_vi": report_type_vi,
+                "description":    f"{ticker} {year} {report_type_vi}",
                 "csv_path":       f"data/{csv_path.name}",
                 "columns":        columns,
                 "keywords":       KEYWORDS_BY_CODE[code],

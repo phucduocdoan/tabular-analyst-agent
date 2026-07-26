@@ -73,6 +73,8 @@ class InMemoryHybridRetriever:
                 csv_path=self._catalog[candidates[i]]["csv_path"],
                 score=float(fused[i]),
                 report_type=self._catalog[candidates[i]].get("report_type", ""),
+                description=self._catalog[candidates[i]].get("description") or "",
+                keywords=self._catalog[candidates[i]].get("keywords") or [],
             )
             for i in np.argsort(-fused)[:top_k]
         ]
@@ -91,6 +93,8 @@ class InMemoryHybridRetriever:
                 csv_path=self._catalog[i]["csv_path"],
                 score=float(fused[i]),
                 report_type=self._catalog[i].get("report_type", ""),
+                description=self._catalog[i].get("description") or "",
+                keywords=self._catalog[i].get("keywords") or [],
             )
             for i in np.argsort(-fused)[:top_k]
         ]
@@ -118,6 +122,8 @@ class InMemoryHybridRetriever:
                 csv_path=self._catalog[i]["csv_path"],
                 score=float(fused[i]),
                 report_type=self._catalog[i].get("report_type", ""),
+                description=self._catalog[i].get("description") or "",
+                keywords=self._catalog[i].get("keywords") or [],
             )
             for i in np.argsort(-fused)[:top_k]
         ]
@@ -125,7 +131,7 @@ class InMemoryHybridRetriever:
 
 def make_inmemory_retrieve_fn(session_id: str):
     """Session-scoped chat retrieval is not supported by the local backend; use RETRIEVER_BACKEND=paradedb."""
-    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int) -> list[dict]:
+    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int) -> list[RetrievedTable]:
         raise NotImplementedError(
             "Local backend not supported for chat sessions; use RETRIEVER_BACKEND=paradedb"
         )
