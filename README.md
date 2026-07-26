@@ -8,21 +8,63 @@ Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat stream
 
 ## Tổng quan luồng
 
+**Indexing** (async, xảy ra khi upload file):
+
 ```mermaid
+%%{init: {'theme':'base', 'themeVariables': {'background':'#ffffff','primaryColor':'#ffffff','primaryBorderColor':'#333','lineColor':'#555','fontFamily':'sans-serif'}}}%%
 flowchart LR
-    UP["Upload CSV / XLSX"] --> PROF["profile + LLM describe"] --> INDEX["embed + upsert pgvector"] --> RETRIEVE
-    Q["Câu hỏi"] --> ORCH["orchestrate<br/>(chat) hoặc plan_query (competition)"]
-    ORCH -->|analysis| RETRIEVE["retrieval<br/>(multi-query + HyDE + RRF)"] --> VERIFY["verify_coverage"]
-    ORCH -->|chitchat / no_data_needed| DIRECT["direct_answer"] --> ANSWER
-    ORCH -->|reuse_previous| SOLVE
+    UP[/"Upload<br/>CSV / XLSX"/] --> PROF["profile<br/>schema + samples"]
+    PROF --> DESC["LLM describe<br/>catalog entry"]
+    DESC --> EMB["embed<br/>+ BM25 tokenize"]
+    EMB --> DB[("ParadeDB<br/>pgvector + BM25")]
 
-    VERIFY -->|có file| SOLVE["solve<br/>profile → REPL loop → guard"]
-    VERIFY -->|rỗng| NOFILES["no_files"] --> ANSWER
-
-    SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (số / chuỗi / bool)"]
+    classDef io fill:#fff8dc,stroke:#b8860b,color:#111
+    classDef det fill:#f5f5f5,stroke:#555,color:#111
+    classDef llm fill:#e8f0ff,stroke:#3366cc,color:#111
+    classDef store fill:#eefbe8,stroke:#3a7d3a,color:#111
+    class UP io
+    class PROF,EMB det
+    class DESC llm
+    class DB store
 ```
 
-Graph là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong node `solve`, LLM gọi tool `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback (không còn sub-graph riêng). Chi tiết ở `docs/ARCHITECTURE.md` và lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
+**Query** (mỗi lượt hỏi):
+
+```mermaid
+%%{init: {'theme':'base', 'themeVariables': {'background':'#ffffff','primaryColor':'#ffffff','primaryBorderColor':'#333','lineColor':'#555','fontFamily':'sans-serif'}}}%%
+flowchart TD
+    Q[/"Câu hỏi tiếng Việt"/] --> ENTRY{Workflow<br/>mode?}
+    ENTRY -->|chat| ORCH["orchestrate<br/>resolve + phân loại action"]
+    ENTRY -->|competition| PLANQ["plan_query<br/>rewrite + HyDE + multi-query"]
+
+    ORCH -.->|chitchat<br/>no_data_needed| DIRECT["direct_answer"]
+    ORCH -.->|reuse_previous| SOLVE
+    ORCH -->|retrieve_new| RETR
+    PLANQ --> RETR
+
+    RETR["retrieval<br/>BM25 + vector + RRF"] --> VERIFY["verify_coverage<br/>lọc doc_id thừa"]
+    VERIFY -.->|0 file| NOFILES["no_files"]
+    VERIFY -->|≥1 file| SOLVE
+
+    SOLVE["solve<br/>profile → REPL loop (run_code) → guard"] --> FORMAT["format_answer"]
+
+    FORMAT --> ANS[/"answer<br/>số / chuỗi / bool"/]
+    DIRECT --> ANS
+    NOFILES --> ANS
+
+    classDef io fill:#fff8dc,stroke:#b8860b,color:#111
+    classDef llm fill:#e8f0ff,stroke:#3366cc,color:#111
+    classDef det fill:#f5f5f5,stroke:#555,color:#111
+    classDef branch fill:#ffffff,stroke:#333,color:#111
+    class Q,ANS io
+    class ORCH,PLANQ,VERIFY,SOLVE,FORMAT llm
+    class RETR,DIRECT,NOFILES det
+    class ENTRY branch
+
+    linkStyle default stroke:#555,stroke-width:1.2px
+```
+
+Graph là **deterministic LangGraph, không tool ở top-level**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong node `solve`, LLM gọi tool `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback (không còn sub-graph riêng). Chi tiết ở `docs/ARCHITECTURE.md` và lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
 
 ### Hai schema mode × hai workflow mode
 
