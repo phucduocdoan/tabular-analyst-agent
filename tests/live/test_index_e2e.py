@@ -28,9 +28,9 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_live_index_and_retrieve(repo_root):
-    from api.deps import make_pgvector_retrieve_fn
     from api.routers import sessions as sessions_mod
     from db import catalog_store, index_status_store
+    from rag.retriever.factory import make_retrieve_fn
     from rag.retriever.semantic import get_embeddings
     from tools.sandbox import session_dir
 
@@ -49,36 +49,41 @@ def test_live_index_and_retrieve(repo_root):
 
         src_dir = repo_root / "test_data"
         files = ["customers.csv", "orders_2024.csv", "products.csv"]
-        for name in files:
-            dst = data_dir / name
-            shutil.copy(src_dir / name, dst)
+        try:
+            for name in files:
+                dst = data_dir / name
+                shutil.copy(src_dir / name, dst)
 
-        for name in files:
-            t0 = time.perf_counter()
-            await sessions_mod._index_file(session_id, data_dir / name)
-            print(f"[live]   {name} indexed in {time.perf_counter() - t0:.2f}s")
+            for name in files:
+                t0 = time.perf_counter()
+                await sessions_mod._index_file(session_id, data_dir / name)
+                print(f"[live]   {name} indexed in {time.perf_counter() - t0:.2f}s")
 
-        statuses = await index_status_store.list_for_session(session_id)
-        by_name = {row["filename"]: row["status"] for row in statuses}
-        for name in files:
-            assert by_name.get(name) == "ready", f"{name} not ready: {by_name}"
+            statuses = await index_status_store.list_for_session(session_id)
+            by_name = {row["filename"]: row["status"] for row in statuses}
+            for name in files:
+                assert by_name.get(name) == "ready", f"{name} not ready: {by_name}"
 
-        retrieve = make_pgvector_retrieve_fn(session_id)
-        ranked = await retrieve(
-            queries=["danh sách khách hàng theo khu vực", "khách hàng ở đâu"],
-            hyde_text="Bảng có các cột customer_id, name, region, segment mô tả khách hàng.",
-            top_k=5,
-        )
-        assert len(ranked) > 0
-        assert any("customer" in r["csv_path"].lower() for r in ranked), \
-            f"Expected customers.csv in top results, got {[r['csv_path'] for r in ranked]}"
+            retrieve = make_retrieve_fn(session_id)
+            ranked = await retrieve(
+                queries=["danh sách khách hàng theo khu vực", "khách hàng ở đâu"],
+                hyde_text="Bảng có các cột customer_id, name, region, segment mô tả khách hàng.",
+                top_k=5,
+            )
+            assert ranked
+            assert any("customer" in r.csv_path.lower() for r in ranked), \
+                f"Expected customers.csv in top results, got {[r.csv_path for r in ranked]}"
 
-        single_emb = emb.embed_query("đơn hàng năm 2024")
-        single = await catalog_store.search(session_id, single_emb, top_k=3)
-        assert any("order" in r["csv_path"].lower() for r in single)
-
-        await catalog_store.delete_session(session_id)
-        await index_status_store.delete_session(session_id)
-        shutil.rmtree(workspace, ignore_errors=True)
+            orders = await retrieve(
+                queries=["đơn hàng năm 2024"],
+                hyde_text=None,
+                top_k=3,
+            )
+            assert any("order" in r.csv_path.lower() for r in orders), \
+                f"Expected orders_2024.csv in top results, got {[r.csv_path for r in orders]}"
+        finally:
+            await catalog_store.delete_session(session_id)
+            await index_status_store.delete_session(session_id)
+            shutil.rmtree(workspace, ignore_errors=True)
 
     asyncio.run(_run())

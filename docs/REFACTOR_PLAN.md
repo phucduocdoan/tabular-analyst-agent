@@ -19,14 +19,14 @@ The old plan assumed two parallel code-generation paths:
 
 That is no longer true for `src/`.
 
-Current `src` state (post-PandasSolver refactor):
+Current `src` state (post-inline-solve refactor):
 
 - `src/pipeline/runner.py` has no `fast` / `hybrid` / `agent` mode switch.
 - Batch uses `TabularAgent.run()`.
 - Chat/API uses `TabularAgent.stream()`.
 - Both call the same compiled LangGraph.
 - **Orchestrator là deterministic**: `intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)`. Không còn `agent`/`tools`/`self_correct`/`force_tool`.
-- **`PandasSolver`** là compiled sub-graph riêng (`src/agents/tabular_agent/pandas_solver/`), invoke từ node `solve`. Flow: `profile_and_ground → repl_loop → validate_result` (3 node tuyến tính, không retry). LLM gọi tool `run_code` trong `repl_loop` tối đa `REPL_MAX_STEPS=8` lần, tự sửa lỗi qua ToolMessage.
+- **`solve` là single node inline trong `node.py`**, helpers ở `src/agents/tabular_agent/solve/` (`profile.py`, `grounding.py`, `guards.py`, `validation.py`). Sub-graph `pandas_solver/` cũ đã xoá. Flow trong solve_node: profile files → build context → REPL loop (LLM tự gọi tool `run_code` local, ToolMessage không lưu vào state) → validate → format answer. REPL tối đa `settings.repl_max_steps=10` lần.
 - **Không còn LangChain tool** (`quick_solve`, `profile_file`, `search_tables`, `execute_python` đều đã bị xoá). Mọi LLM call nằm trong node và observable qua `astream_events`.
 - Old `src/modules/code/*` has been removed from active `src`.
 - `src_legacy/` still contains the old implementation and should not be edited as part of this refactor.
@@ -41,6 +41,8 @@ Future RAG/DB architecture note:
 
 - Current DB retrieval is a simple file-level semantic catalog backed by `csv_catalog`.
 - It stores `session_id`, `doc_id`, `csv_path`, `description`, `keywords`, and `embedding`.
+- For the current chat/upload DB path, indexing remains file-level: one `csv_catalog` row per uploaded file, with `doc_id=<filename>` and `csv_path=data/<filename>`.
+- BCTC statement-level `doc_id` identity is still batch/local-only today; it becomes a DB concern only if BCTC retrieval is later moved into Postgres indexing.
 - This is enough for current chat/upload retrieval, but it is not a relational RAG model yet.
 - When real competition data is available, reconsider whether to add a structured raw catalog first:
   - `files` / `documents`
@@ -73,7 +75,7 @@ Future RAG/DB architecture note:
 | 12 | Graph-state/retry hardening | ✅ Superseded | Retry loop replaced by REPL loop (Step 15). Chat per-turn scratch reset preserved. |
 | 13 | Profiler robustness | ⚠️ Partial | See Step 13. Stride-sampling added (`uniq[::step][:20]`). |
 | 14 | Deterministic orchestrator + PandasSolver sub-graph | ✅ Done | See Step 14. |
-| 15 | REPL-loop PandasSolver | ✅ Done | Codegen+retry (5 nodes) → REPL loop (3 nodes). LLM gọi `run_code` tool, tự sửa qua stdout/traceback. `tool_choice="any"` (Gemini) / `"required"` (vLLM). Benchmark hard: 9/9, complex: 9/10. |
+| 15 | REPL-loop solve (inline) | ✅ Done | Sub-graph `pandas_solver/` xoá; solve giờ là 1 node inline trong `node.py` với helpers ở `solve/`. LLM gọi `run_code` tool tối đa `repl_max_steps=10`, ToolMessage local (không lưu state). `tool_choice="any"` (Gemini) / `"required"` (vLLM). Benchmark hard: 9/9, complex: 9/10. |
 
 ---
 
@@ -424,8 +426,7 @@ class AgentSettings(BaseModel):
     graph_recursion_limit: int = 50
     max_attempts: int = 10
     run_timeout_seconds: int = 180
-    max_prompt_turns: int = 10
-    max_tool_message_chars: int = 2_000
+    max_prompt_turns: int = 3
     max_execute_python_stdout_chars: int = 4_000
 
 class RAGSettings(BaseModel):
@@ -624,6 +625,32 @@ Package layout:
 
 - **Được**: mọi LLM call là node LangGraph → stream + trace + checkpoint được. Retry đúng, không double. Prompt orchestrator ngắn (không bind tool schema). Sub-graph reusable.
 - **Mất**: kém linh hoạt cho câu hỏi ngoài scope (không có ReAct loop). Fallback qua `chitchat` branch.
+
+---
+
+## Deferred
+
+### msgpack allowlist for checkpointer (LangGraph ≥1.x)
+
+- **Symptom**: multi-turn chat logs warning
+  `Deserializing unregistered type schemas.retrieval.RetrievedTable from checkpoint. This will be blocked in a future version.`
+- **Cause**: `TabularState.retrieved_files` holds Pydantic `RetrievedTable`; LangGraph's default `JsonPlusSerializer` allowlist doesn't include it.
+- **Fix (when needed)**: build a shared `make_serde()` helper returning
+  `JsonPlusSerializer(allowed_msgpack_modules=[('schemas.retrieval', 'RetrievedTable')])`
+  and pass to `MemorySaver(serde=...)` in `cli.py` and to `AsyncSqliteSaver(conn, serde=...)`
+  in `src/api/server.py` (needs manual conn open instead of `from_conn_string`).
+- **Urgency**: low. Currently a soft-deprecation warning with permissive default; won't break until LangGraph ships strict enforcement. Pin `langgraph<2` if fix isn't in yet at upgrade time.
+
+### OrchestrationOutput cross-field validator
+
+- **Symptom**: potential drift when LLM returns `action="chitchat"` but still fills `rewritten_query` / `hyde` / `multi_queries` (or vice versa). Currently prompt tells the model to leave them empty per action, but there's no runtime enforcement.
+- **Fix (when measurable)**: add Pydantic `@model_validator(mode="after")` on `OrchestrationOutput` that clears retrieval fields when `action != "retrieve_new"` and clears `direct_answer` when action requires data. Alternative: discriminated union with per-action sub-schemas (`Field(discriminator="action")`).
+- **Urgency**: low. Prompt currently handles this; only worth adding if metrics show LLM ignoring the rule frequently. Do not preemptively split orchestrate into intent + rewrite + hyde nodes — see architecture note below.
+
+### Note on architecture direction
+
+- Do NOT split `orchestrate` into separate intent / rewrite / hyde nodes. Reference project `techainer-agent-base/src/agents/mobi_tutor` uses sub-graphs for **domain separation** (exercise vs book), not for pipeline-stage separation; their intent+routing is still one structured-output call, same as our orchestrate.
+- If orchestrate prompt overload becomes a measured problem, the correct split is **conditional cascade**: `classify_action` (cheap model, action + resolved_question) → conditional edge → `plan_retrieval` (only when `action=retrieve_new`, generates rewritten_query + multi_queries + hyde). Not stage-based split.
 
 ---
 

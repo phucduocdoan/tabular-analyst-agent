@@ -37,7 +37,10 @@ def test_fresh_turn_state_resets_per_query_scratch_fields():
     assert state["last_result"] is None
     assert state["last_code"] is None
     assert state["last_error"] is None
+    assert state["resolved_question"] == ""
+    assert state["direct_answer"] == ""
     assert state["rewritten_query"] == ""
     assert state["hypothetical_answer"] == ""
     assert state["multi_queries"] == []
-    assert state["retrieved_files"] == []
+    assert state["retrieval_decision"] == "retrieve_new"
+    assert "retrieved_files" not in state

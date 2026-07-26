@@ -20,11 +20,13 @@ def test_index_file_marks_ready_on_success(tmp_path):
             return [0.1] * 4
 
     status_calls = []
+    upsert_calls = []
 
     async def fake_status(sid, name, status, error_msg=None):
         status_calls.append((sid, name, status, error_msg))
 
     async def fake_upsert(*args, **kwargs):
+        upsert_calls.append((args, kwargs))
         return None
 
     fake_entry = {"description": "desc", "keywords": ["k1", "col_a"], "key_items": ["v1"]}
@@ -39,6 +41,12 @@ def test_index_file_marks_ready_on_success(tmp_path):
 
     assert [c[2] for c in status_calls] == ["pending", "ready"]
     assert all(c[0] == "sess-a" and c[1] == "orders.csv" for c in status_calls)
+    assert len(upsert_calls) == 1
+    args, kwargs = upsert_calls[0]
+    assert not kwargs
+    assert args[0] == "sess-a"
+    assert args[1] == "orders.csv"
+    assert args[2] == "data/orders.csv"
 
 
 def test_index_file_marks_failed_on_exception(tmp_path):

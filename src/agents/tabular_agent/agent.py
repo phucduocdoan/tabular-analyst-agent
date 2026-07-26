@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import shutil
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from loguru import logger
 
 from agents.base.agent import BaseAgent
 from agents.tabular_agent.graph import build_graph
 from agents.tabular_agent.node import make_retrieval_node
-from agents.tabular_agent.pandas_solver import PandasSolver
 from agents.tabular_agent.state import TabularState
 from config import settings
 from llm.factory import get_chat_model
@@ -31,10 +29,16 @@ def _fresh_turn_state() -> dict[str, Any]:
         "last_error": None,
         "last_evidence": "",
         "last_source_files": [],
+        "resolved_question": "",
+        "direct_answer": "",
         "rewritten_query": "",
         "hypothetical_answer": "",
         "multi_queries": [],
-        "retrieved_files": [],
+        "retrieval_decision": "retrieve_new",
+        "reuse_files": False,
+        "last_repl_steps": 0,
+        # retrieved_files intentionally omitted: LangGraph persists previous turn's
+        # value via checkpointer so reuse_files=True (follow-up) can skip retrieval.
     }
 
 
@@ -47,13 +51,16 @@ class TabularAgent(BaseAgent):
         checkpointer=None,
         retrieve_fn=None,
         list_files_fn=None,
+        workflow_mode: str | None = None,
     ) -> None:
         self._session_id = session_id
         self._schema_mode = schema_mode or settings.schema_mode
+        self._workflow_mode = workflow_mode or settings.agent_workflow_mode
+        if self._workflow_mode not in {"chat", "competition"}:
+            raise ValueError(f"Unsupported workflow_mode: {self._workflow_mode}")
         self._retrieve_fn = retrieve_fn
         self._list_files_fn = list_files_fn or self._default_list_workspace_files
         self._profile_cache: dict[str, str] = {}
-        self._solver = PandasSolver(profile_cache=self._profile_cache)
 
         model = get_chat_model()
         super().__init__(model=model, tools=[], checkpointer=checkpointer)
@@ -68,16 +75,20 @@ class TabularAgent(BaseAgent):
         ]
         if len(files) > settings.retrieval_fallback_max_files:
             return []
-        return [{"csv_path": f"data/{p.name}", "description": ""} for p in files]
+        return [
+            RetrievedTable(doc_id=p.stem, csv_path=f"data/{p.name}", score=1.0, report_type="")
+            for p in files
+        ]
 
     def _build_graph(self):
         retrieve_fn = self._retrieve_fn or _noop_retrieve
         retrieval_node = make_retrieval_node(retrieve_fn, list_files_fn=self._list_files_fn)
         return build_graph(
             model=self._model,
-            solver=self._solver,
+            profile_cache=self._profile_cache,
             retrieval_node=retrieval_node,
             schema_mode=self._schema_mode,
+            workflow_mode=self._workflow_mode,
             checkpointer=self._checkpointer,
         )
 
@@ -87,7 +98,7 @@ class TabularAgent(BaseAgent):
         tables: list[RetrievedTable],
         data_dir: str = "mock_data",
         **kwargs,
-    ) -> tuple[float | None, str | None]:
+    ) -> tuple[float | None, str | None, list[RetrievedTable]]:
         workspace = session_dir(self._session_id)
         data_subdir = workspace / "data"
         data_subdir.mkdir(exist_ok=True)
@@ -106,7 +117,8 @@ class TabularAgent(BaseAgent):
             }],
             **_fresh_turn_state(),
             "session_id": self._session_id,
-            "retrieved_files": [t.model_dump() for t in tables],
+            "retrieved_files": tables,
+            "reuse_files": bool(tables),  # skip retrieval when files pre-staged
         }
         config = {
             "configurable": {"thread_id": self._session_id},
@@ -120,13 +132,17 @@ class TabularAgent(BaseAgent):
             )
             if final_state.get("last_error"):
                 logger.warning(
-                    "graph_error question=%r error=%r",
+                    "graph_error question={!r} error={!r}",
                     question, final_state.get("last_error"),
                 )
-            return final_state.get("last_result"), final_state.get("last_code")
+            return (
+                final_state.get("last_result"),
+                final_state.get("last_code"),
+                final_state.get("retrieved_files") or [],
+            )
         except asyncio.TimeoutError:
-            logger.warning("timeout question=%r", question)
-            return None, None
+            logger.warning("timeout question={!r}", question)
+            return None, None, []
         finally:
             shutil.rmtree(workspace, ignore_errors=True)
 
@@ -136,6 +152,7 @@ class TabularAgent(BaseAgent):
         thread_id: str | None = None,
         **kwargs,
     ) -> AsyncGenerator[dict[str, Any], None]:
+        debug_enabled = bool(kwargs.get("debug"))
         workspace = session_dir(self._session_id)
         if not (workspace / "_profiler.py").exists():
             stage_profiler(workspace)
@@ -173,13 +190,20 @@ class TabularAgent(BaseAgent):
                 kind = event["event"]
                 source = (event.get("metadata") or {}).get("langgraph_node")
                 if kind == "on_chain_start":
-                    if source in {"intent", "rewrite", "retrieval", "verify_coverage",
-                                  "solve", "format_answer", "chitchat", "no_files",
-                                  "profile_and_ground", "codegen", "validate_code",
-                                  "execute_code", "validate_result"}:
+                    if source in {"orchestrate", "plan_query", "retrieval", "verify_coverage",
+                                  "solve", "format_answer", "direct_answer", "no_files"}:
                         yield {"event": "node_start", "node": source}
+                elif kind == "on_chain_end":
+                    output = event["data"].get("output")
+                    if source in {"direct_answer", "no_files"}:
+                        text = _output_message_text(output)
+                        if text:
+                            yield {"event": "token", "text": text, "source": source}
+                    if debug_enabled and source in {"orchestrate", "plan_query", "retrieval", "verify_coverage", "solve"}:
+                        if isinstance(output, dict) and output.get("debug"):
+                            yield {"event": "debug", "node": source, "debug": output["debug"]}
                 elif kind == "on_chat_model_stream":
-                    if source in {"rewrite", "intent"}:
+                    if source in {"orchestrate", "plan_query", "verify_coverage"}:
                         continue
                     chunk = event["data"]["chunk"]
                     content = chunk.content
@@ -212,3 +236,15 @@ class TabularAgent(BaseAgent):
             await events.aclose()
 
         yield {"event": "done"}
+
+
+def _output_message_text(output: Any) -> str:
+    if not isinstance(output, dict):
+        return ""
+    messages = output.get("messages") or []
+    if not messages:
+        return ""
+    content = getattr(messages[-1], "content", "")
+    if isinstance(content, str):
+        return content
+    return str(content or "")

@@ -19,12 +19,12 @@ def test_paradedb_retrieve_fn_fuses_multi_queries():
 
     query_calls = []
     pools = [
-        [{"csv_path": "shared.csv", "description": "S", "score": 0.9},
-         {"csv_path": "only_a.csv", "description": "A", "score": 0.5}],
-        [{"csv_path": "only_b.csv", "description": "B", "score": 0.8},
-         {"csv_path": "shared.csv", "description": "S", "score": 0.6}],
-        [{"csv_path": "only_c.csv", "description": "C", "score": 0.7},
-         {"csv_path": "shared.csv", "description": "S", "score": 0.4}],
+        [{"doc_id": "shared", "csv_path": "shared.csv", "description": "S", "keywords": ["kw1"], "score": 0.9},
+         {"doc_id": "only_a", "csv_path": "only_a.csv", "description": "A", "keywords": [], "score": 0.5}],
+        [{"doc_id": "only_b", "csv_path": "only_b.csv", "description": "B", "keywords": [], "score": 0.8},
+         {"doc_id": "shared", "csv_path": "shared.csv", "description": "S", "keywords": ["kw1"], "score": 0.6}],
+        [{"doc_id": "only_c", "csv_path": "only_c.csv", "description": "C", "keywords": [], "score": 0.7},
+         {"doc_id": "shared", "csv_path": "shared.csv", "description": "S", "keywords": ["kw1"], "score": 0.4}],
     ]
 
     async def fake_query_one(self, q, emb, fetch, top_k):
@@ -48,8 +48,9 @@ def test_paradedb_retrieve_fn_fuses_multi_queries():
     assert len(query_calls) == 3
     assert all(sid == "sess-1" for sid, _ in query_calls)
 
-    paths = [r["csv_path"] for r in result]
+    paths = [r.csv_path for r in result]
     assert paths[0] == "shared.csv"
+    assert result[0].keywords == ["kw1"]
 
 
 def test_paradedb_retrieve_fn_returns_empty_when_no_queries():
@@ -76,7 +77,7 @@ def test_paradedb_retrieve_fn_ignores_empty_hyde_and_whitespace():
             return [[0.1] * 4 for _ in texts]
 
     async def fake_query_one(self, q, emb, fetch, top_k):
-        return [{"csv_path": "a.csv", "description": "A", "score": 0.9}]
+        return [{"doc_id": "a", "csv_path": "a.csv", "description": "A", "score": 0.9}]
 
     with patch("rag.retriever.paradedb.get_embeddings", return_value=FakeEmbeddings()), \
          patch.object(paradedb.ParadeDBHybridRetriever, "_query_one", fake_query_one):
@@ -97,7 +98,7 @@ def test_paradedb_retrieve_fn_dedupes_repeated_hyde_matching_query():
             return [[0.1] * 4 for _ in texts]
 
     async def fake_query_one(self, q, emb, fetch, top_k):
-        return [{"csv_path": "a.csv", "description": "A", "score": 0.9}]
+        return [{"doc_id": "a", "csv_path": "a.csv", "description": "A", "score": 0.9}]
 
     with patch("rag.retriever.paradedb.get_embeddings", return_value=FakeEmbeddings()), \
          patch.object(paradedb.ParadeDBHybridRetriever, "_query_one", fake_query_one):

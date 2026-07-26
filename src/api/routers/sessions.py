@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import shutil
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
+from loguru import logger
 
 from agents.tabular_agent.agent import TabularAgent
 from api.deps import (
@@ -24,7 +24,6 @@ from rag.retriever.semantic import get_embeddings
 from tools.profiler import WorkbookProfiler
 from tools.sandbox import session_dir
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["sessions"])
 
 
@@ -90,9 +89,9 @@ async def _index_file(session_id: str, file_path: Path) -> None:
     try:
         await index_status_store.upsert_status(session_id, filename, "pending")
     except Exception as exc:
-        logger.warning(
-            "index status pending failed session_id=%s file=%s: %s",
-            session_id, filename, exc, exc_info=True,
+        logger.opt(exception=exc).warning(
+            "index status pending failed session_id={} file={}",
+            session_id, filename,
         )
 
     try:
@@ -111,9 +110,9 @@ async def _index_file(session_id: str, file_path: Path) -> None:
         )
         await index_status_store.upsert_status(session_id, filename, "ready")
     except Exception as exc:
-        logger.warning(
-            "catalog indexing failed session_id=%s file=%s: %s",
-            session_id, filename, exc, exc_info=True,
+        logger.opt(exception=exc).warning(
+            "catalog indexing failed session_id={} file={}",
+            session_id, filename,
         )
         try:
             await index_status_store.upsert_status(session_id, filename, "failed", str(exc))

@@ -28,8 +28,8 @@ flowchart LR
         R --> AGENT --> OUT
     end
 
-    subgraph GRAPH["Shared LangGraph (TabularAgent) — deterministic orchestrator + PandasSolver sub-graph"]
-        G["intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)"]
+    subgraph GRAPH["Shared LangGraph (TabularAgent) — deterministic, one flat graph"]
+        G["(orchestrate | plan_query) → (direct_answer | retrieval → verify_coverage → solve → format_answer)"]
     end
 
     CH --> GRAPH
@@ -42,70 +42,56 @@ flowchart LR
 
 ## 2. LangGraph — `agents/tabular_agent/graph.py`
 
-Orchestrator là **deterministic** graph, **không có tool**. Mọi LLM call nằm trong node cụ thể (`intent`, `rewrite`, `format_answer`, `chitchat`) hoặc bên trong sub-graph (`repl_loop`). Sub-graph `PandasSolver` được invoke qua `ainvoke` từ node `solve`.
+Graph là **deterministic**, **không có tool** ở cấp orchestrator. Mọi LLM call nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`, `direct_answer`). REPL loop được implement **inline trong `solve_node`** (không còn sub-graph riêng); LLM gọi tool `run_code` iteratively tới `REPL_MAX_STEPS`.
 
-### Orchestrator flow
+### Graph flow
 
 ```mermaid
 flowchart TD
-    START([START]) --> INTENT[intent]
+    START([START]) --> ENTRY{{workflow_mode?}}
 
-    INTENT -->|analysis| REWRITE[rewrite]
-    INTENT -->|chitchat| CHITCHAT[chitchat]
+    ENTRY -->|chat| ORCH[orchestrate]
+    ENTRY -->|competition| PLAN[plan_query]
 
-    REWRITE --> RETRIEVE[retrieval]
+    ORCH -->|analysis| RETRIEVE[retrieval]
+    ORCH -->|chitchat / no_data_needed| DIRECT[direct_answer]
+    ORCH -->|reuse_previous| SOLVE
+
+    PLAN --> RETRIEVE
+
     RETRIEVE --> VERIFY[verify_coverage]
 
-    VERIFY -->|có file| SOLVE[solve<br/>invoke PandasSolver]
+    VERIFY -->|có file| SOLVE[solve<br/>profile + REPL loop + guard]
     VERIFY -->|rỗng| NOFILES[no_files]
 
     SOLVE --> FORMAT[format_answer]
 
     FORMAT --> END1([END])
     NOFILES --> END2([END])
-    CHITCHAT --> END3([END])
+    DIRECT --> END3([END])
 ```
 
-### PandasSolver sub-graph — `agents/tabular_agent/pandas_solver/graph.py`
-
-```mermaid
-flowchart TD
-    SSTART([START]) --> PROF[profile_and_ground]
-    PROF -->|all profiles failed| SEND([END])
-    PROF -->|ok| REPL[repl_loop]
-    REPL --> VR[validate_result]
-    VR --> SEND([END])
-```
-
-### Các node — orchestrator
+### Các node
 
 | Node | Đầu vào | Đầu ra | LLM calls |
 |---|---|---|---|
-| `intent` | user message | `intent ∈ {analysis, chitchat}` | 1 (nhỏ, structured) |
-| `rewrite` | user message + history | `rewritten_query`, `hypothetical_answer`, `multi_queries` (3 LLM call **song song** qua `asyncio.gather`) | 3 |
-| `retrieval` | rewrite output | `retrieved_files: list[dict]` (qua `retrieve_fn`) | 0 (chat: ParadeDB BM25 + vector hybrid; batch: skip vì pre-seeded) |
-| `verify_coverage` | `retrieved_files` | route `solve` (nếu có file) hoặc `no_files` (short-circuit) | 0 |
-| `solve` | question + `retrieved_files` | invoke `PandasSolver.ainvoke(...)` → `last_result`, `last_code`, `last_error` | (đếm trong sub-graph) |
+| `orchestrate` (chat) | user message + short history | structured `OrchestrationOutput`: intent + `rewritten_query` + `hypothetical_answer` + `multi_queries` + `retrieval_decision` | 1 (structured) |
+| `plan_query` (competition) | user message (single-turn) | structured `QueryPlanOutput`: `rewritten_query` + `hypothetical_answer` + `multi_queries` | 1 (structured) |
+| `direct_answer` | orchestrate output | assistant reply (chitchat / “không cần dữ liệu”) | 1 (streaming) |
+| `retrieval` | plan output | `retrieved_files: list[RetrievedTable]` (qua `retrieve_fn`) | 0 (chat: ParadeDB BM25 + vector; batch: skip vì pre-seeded) |
+| `verify_coverage` | question + `retrieved_files` | structured decision → `solve` hoặc `no_files` | 1 (structured) |
+| `solve` | question + `retrieved_files` | `last_result`, `last_code`, `last_evidence`, `last_source_files`, `last_error` | 1–`REPL_MAX_STEPS` (LLM gọi tool `run_code`, tự sửa qua stdout/traceback) |
 | `format_answer` | question + `last_result` + `last_code` | assistant message (streaming) | 1 |
-| `no_files` | — | assistant "không tìm được file phù hợp" | 0 (template) |
-| `chitchat` | messages | assistant reply | 1 (streaming) |
+| `no_files` | — | assistant “không tìm được file phù hợp” | 0 (template) |
 
-### Các node — PandasSolver
-
-| Node | Đầu vào | Đầu ra | LLM calls |
-|---|---|---|---|
-| `profile_and_ground` | `tables` (từ retrieval) | compact schema context + profile cache | 0 |
-| `repl_loop` | question + schema context | `payload` (sandbox JSON) + `code` (last successful) | 1–`REPL_MAX_STEPS` (LLM gọi tool `run_code`, tự sửa qua stdout/traceback) |
-| `validate_result` | `payload` | `result`, `evidence`, `source_files` hoặc `error` (`guard_result` reject None/NaN/Inf/non-zero exit) | 0 |
-
-Không còn retry loop — LLM tự sửa lỗi qua ToolMessage trong `repl_loop` (tối đa `REPL_MAX_STEPS = 8` bước).
+Không có retry loop riêng — LLM tự sửa lỗi qua ToolMessage trong `solve_node` (tối đa `REPL_MAX_STEPS = 10` bước). Guards trong `solve/guards.py::guard_result` reject `None`/NaN/Inf/non-zero exit; profile step trong `solve/profile.py` build schema context với content-hash cache; grounding trong `solve/grounding.py` compact schema cho prompt.
 
 ### State
 
-- **`TabularState`** (orchestrator, `agents/tabular_agent/state.py`), reset per-turn qua `_fresh_turn_state()`:
-  - Persistent (checkpointed): `messages`, `intent`
-  - Reset mỗi turn: `rewritten_query`, `hypothetical_answer`, `multi_queries`, `retrieved_files`, `last_code`, `last_result`, `last_error`, `debug`
-- **`SolveState`** (sub-graph, `agents/tabular_agent/pandas_solver/state.py`) — riêng biệt: `question`, `tables`, `code`, `attempt`, `error`, `result`, `debug`, `session_id`, …
+- **`TabularState`** (`agents/tabular_agent/state.py`) — một state duy nhất, reset per-turn qua `_fresh_turn_state()`:
+  - Persistent (checkpointed): `messages`, `retrieved_files` (giữ lại để `reuse_previous` bỏ qua retrieval)
+  - Reset mỗi turn: `rewritten_query`, `hypothetical_answer`, `multi_queries`, `retrieval_decision`, `reuse_files`, `resolved_question`, `direct_answer`, `last_code`, `last_result`, `last_error`, `last_evidence`, `last_source_files`, `last_repl_steps`
+- Structured output schemas ở `agents/tabular_agent/schemas.py`: `OrchestrationOutput`, `QueryPlanOutput`, `VerifyCoverageOutput`.
 
 ### Retrieval contract
 
@@ -141,14 +127,14 @@ Two backends selectable via `RETRIEVER_BACKEND` (default `paradedb`):
 
 ### Tools
 
-**Không còn tool nào.** Orchestrator là deterministic graph; LLM chỉ đóng vai trò node (`intent`, `rewrite`, `codegen`, `format_answer`, `chitchat`), không có ReAct loop.
+Ở cấp orchestrator: **không có tool nào**. Chỉ node `solve` bind một tool duy nhất `run_code` (execute Python trong sandbox) cho LLM gọi trong REPL loop.
 
-Các helper module (async function, KHÔNG phải `@tool`) trong `pandas_solver/helpers/`:
+Các helper module (async function, KHÔNG phải `@tool`) trong `agents/tabular_agent/solve/`:
 
 | Helper | Chức năng |
 |---|---|
 | `profile.py::profile_file_core` | Profile CSV/XLSX + content-hash cache |
-| `grounding.py` | Build compact schema context từ profile |
+| `grounding.py` | Build compact schema context từ profile (`build_solve_context` / `format_solve_context`) |
 | `guards.py::guard_result` | Lift `result` + trimmed stdout (`evidence`); reject `None` / NaN / Inf / non-zero exit |
 
 ---
@@ -227,7 +213,7 @@ Hybrid search SQL: xem mục 2 (`WITH bm25 AS ... sem AS ... FULL OUTER JOIN`).
 flowchart LR
     Q["câu hỏi user"]
 
-    subgraph REWRITE["rewrite_node (3 LLM song song)"]
+    subgraph REWRITE["orchestrate / plan_query (1 LLM structured output)"]
         R1["rewritten_query"]
         R2["multi_queries: [v1, v2]"]
         R3["hypothetical_answer (HyDE)"]
@@ -289,7 +275,7 @@ flowchart TD
 `TabularAgent.run()`:
 1. Stage các file trong `tables` vào session workspace (symlink → hardlink → copy fallback).
 2. Stage `_profiler.py` để sandbox load được.
-3. Compile inputs với `retrieved_files = tables` + `session_id` → graph skip `retrieval_node`, đi thẳng `verify_coverage` → `solve` → `format_answer`.
+3. Compile inputs với `retrieved_files = tables` + `session_id` + `reuse_files=True` → graph skip retrieval, đi thẳng `plan_query` → `verify_coverage` → `solve` → `format_answer`.
 4. `asyncio.wait_for(graph.ainvoke, timeout=agent_run_timeout_seconds)`.
 5. Cleanup workspace.
 6. Return `(last_result, last_code)`.
@@ -316,23 +302,17 @@ src/
 ├── agents/
 │   ├── base/                       # BaseAgent
 │   └── tabular_agent/
-│       ├── agent.py                # TabularAgent (run + stream), instantiate PandasSolver
-│       ├── graph.py                # build_graph + route_after_intent / route_after_verify_coverage
-│       ├── node.py                 # intent, rewrite, retrieval, verify_coverage, solve, format_answer, chitchat, no_files
+│       ├── agent.py                # TabularAgent (run + stream)
+│       ├── graph.py                # build_graph + routing (orchestrate/plan_query → retrieval → verify → solve → format)
+│       ├── node.py                 # orchestrate, plan_query, direct_answer, retrieval, verify_coverage, solve, format_answer, no_files
 │       ├── state.py                # TabularState + _fresh_turn_state
-│       ├── prompt.py               # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
-│       ├── helpers.py
-│       └── pandas_solver/            # Compiled sub-graph invoked from orchestrator's `solve` node
-│           ├── agent.py            # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
-│           ├── graph.py            # build_solve_graph: profile_and_ground → repl_loop → validate_result
-│           ├── node.py             # make_profile_and_ground_node, make_repl_loop_node, validate_result_node
-│           ├── state.py            # SolveState TypedDict (+ payload, evidence, source_files)
-│           ├── prompt.py           # get_repl_system + GENERAL_DATA_RULES (+ optional BCTC)
-│           └── helpers/            # async functions (KHÔNG phải @tool)
-│               ├── profile.py     # profile_file_core (content-hash cache)
-│               ├── grounding.py   # compact schema context
-│               ├── guards.py      # guard_result (lift result + evidence from payload)
-│               └── validation.py  # AST whitelist (unused — legacy từ codegen flow)
+│       ├── schemas.py              # OrchestrationOutput, QueryPlanOutput, VerifyCoverageOutput (Pydantic)
+│       ├── prompt.py               # ORCHESTRATE_PROMPT, COMPETITION_QUERY_PLAN_PROMPT, VERIFY_COVERAGE_PROMPT, get_repl_system, get_format_answer_system
+│       ├── utils.py                # compact_messages, get_last_human_content, parse_execute_python_result
+│       └── solve/                  # inline helpers for solve_node (KHÔNG phải sub-graph)
+│           ├── profile.py          # profile_file_core (content-hash cache)
+│           ├── grounding.py        # build_solve_context / format_solve_context
+│           └── guards.py           # guard_result (lift result + evidence, reject None/NaN/Inf)
 │
 ├── rag/
 │   ├── catalog/                    # bctc.py, general.py (build_catalog_entry + build_index_text), prompt.py (DESCRIBE)
@@ -389,9 +369,11 @@ tests/
 │   │   └── test_compact_profile.py   # _compact_profile / _key_items_from_profile / _llm_describe
 │   ├── agent/
 │   │   ├── test_state.py             # _fresh_turn_state (reset scratch fields)
-│   │   ├── test_prompt.py            # FORMAT_ANSWER_PROMPT / NO_FILES_ANSWER / CHITCHAT_SYSTEM_PROMPT
-│   │   ├── test_routing.py           # route_after_intent, route_after_verify_coverage, route_after_validate_result
-│   │   └── test_graph.py             # TabularAgent instantiation + orchestrator + PandasSolver sub-graph nodes
+│   │   ├── test_prompt.py            # ORCHESTRATE / COMPETITION_QUERY_PLAN / format_answer / no_files templates
+│   │   ├── test_routing.py           # route_after_orchestrate, route_after_verify_coverage
+│   │   ├── test_graph.py             # TabularAgent instantiation + full graph nodes
+│   │   ├── test_solve_node.py        # inline REPL loop happy path + retry-on-error
+│   │   └── solve/                    # profile / grounding / guards unit tests
 │   ├── tools/
 │   │   ├── test_sandbox.py           # stage_workspace_file + execute_python
 │   │   └── test_profiler_cache.py    # content-hash cross-session cache
@@ -420,7 +402,7 @@ Chạy default (không cần Postgres/LLM): `pytest tests -q --ignore=tests/live
 | Rủi ro | Vị trí | Mitigation hiện tại |
 |---|---|---|
 | Prompt template dùng `{}` cho JSON làm `.format()` throw `KeyError` | `rag/catalog/prompt.py::DESCRIBE` | Escape `{{`/`}}`; test guard ở `tests/unit/rag/test_catalog_prompt.py` |
-| Chat retrieval bỏ phí `rewritten_query` + `multi_queries` (chỉ dùng HyDE 1-shot) | `api/deps.py` | Đã rewrite thành multi-query + HyDE + RRF fusion (chi tiết mục 3) |
+| Chat retrieval bỏ phí `rewritten_query` + `multi_queries` (chỉ dùng HyDE 1-shot) | `api/deps.py` | Node `orchestrate` gom intent + rewrite + HyDE + multi-query trong 1 structured call, feed cả 3 vào retriever + RRF fusion (mục 3) |
 | Sandbox exec timeout / crash làm state stuck | `tools/sandbox.py`, graph | Timeout ở sandbox + `asyncio.wait_for` ở `run()` + deadline-per-iteration ở `stream()` |
 | Per-turn state carry qua checkpointer làm câu sau lộn với câu trước | chat `.stream()` | `_fresh_turn_state()` reset scratch fields mỗi turn; `messages` giữ qua `thread_id` |
 | Batch pre-seed `retrieved_files` bỏ qua rewrite/HyDE | `pipeline/runner.py` | Đã chấp nhận trade-off giữ eval baseline; option unify: inject `retrieve_fn = InMemoryHybridRetriever.retrieve` khi cần |

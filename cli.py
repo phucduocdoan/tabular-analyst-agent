@@ -88,14 +88,18 @@ def _build_session_retriever(workspace: Path, mode: str):
         return None
     retriever = InMemoryHybridRetriever(catalog, schema_mode=mode)
 
-    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int) -> list[dict]:
-        results = retriever.retrieve_multi(queries, hyde_text, top_k)
-        return [r.model_dump() for r in results]
+    async def retrieve_fn(queries: list[str], hyde_text: str | None, top_k: int):
+        return retriever.retrieve_multi(queries, hyde_text, top_k)
 
     return retrieve_fn
 
 
-async def chat(file_paths: list[str], mode: str = "general", debug: bool = False) -> None:
+async def chat(
+    file_paths: list[str],
+    mode: str = "general",
+    debug: bool = False,
+    workflow_mode: str = "chat",
+) -> None:
     files = [Path(p).resolve() for p in file_paths]
     for f in files:
         if not f.exists():
@@ -123,6 +127,7 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
         schema_mode=mode,
         checkpointer=MemorySaver(),
         retrieve_fn=retrieve_fn,
+        workflow_mode=workflow_mode,
     )
     thread_id = session_id
     first_turn = True
@@ -148,7 +153,7 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
             print("Agent:", flush=True)
             current_source: str | None = None
 
-            async for event in agent.stream(message, thread_id=thread_id):
+            async for event in agent.stream(message, thread_id=thread_id, debug=debug):
                 kind = event["event"]
 
                 if kind == "node_start":
@@ -184,6 +189,14 @@ async def chat(file_paths: list[str], mode: str = "general", debug: bool = False
                         debug=debug,
                     )
 
+                elif kind == "debug" and debug:
+                    if current_source is not None:
+                        print(flush=True)
+                        current_source = None
+                    node = event.get("node", "")
+                    print(f"  [debug:{node}]")
+                    print(_indent(json.dumps(event.get("debug"), ensure_ascii=False, indent=2, default=str), "    "))
+
                 elif kind == "done":
                     break
 
@@ -198,7 +211,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CSV chat agent CLI")
     parser.add_argument("files", nargs="+", help="CSV/XLSX files to analyse")
     parser.add_argument("--mode", choices=["bctc", "general"], default="general")
+    parser.add_argument("--workflow-mode", choices=["chat", "competition"], default="chat")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 
-    asyncio.run(chat(args.files, mode=args.mode, debug=args.debug))
+    asyncio.run(chat(args.files, mode=args.mode, debug=args.debug, workflow_mode=args.workflow_mode))

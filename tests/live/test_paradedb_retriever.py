@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 
 import pytest
 
 pytestmark = pytest.mark.live
 
 
-def _can_reach_db() -> bool:
+def _can_run_live_retriever() -> bool:
     try:
         import asyncpg
         from config import settings
@@ -19,16 +20,22 @@ def _can_reach_db() -> bool:
             conn = await asyncpg.connect(url, timeout=3)
             await conn.close()
 
-        asyncio.get_event_loop().run_until_complete(_ping())
+        if importlib.util.find_spec("sentence_transformers") is None:
+            return False
+
+        asyncio.run(_ping())
         return True
     except Exception:
         return False
 
 
-skip_no_db = pytest.mark.skipif(not _can_reach_db(), reason="Postgres unreachable")
+skip_live_retriever_unavailable = pytest.mark.skipif(
+    not _can_run_live_retriever(),
+    reason="Postgres or embedding dependency unavailable",
+)
 
 
-@skip_no_db
+@skip_live_retriever_unavailable
 def test_paradedb_bm25_ranks_exact_match_first():
     from db.engine import AsyncSessionLocal
     from rag.retriever.paradedb import make_paradedb_retrieve_fn
@@ -67,7 +74,7 @@ def test_paradedb_bm25_ranks_exact_match_first():
             retrieve_fn = make_paradedb_retrieve_fn(SID)
             results = await retrieve_fn(["họ_tên"], None, top_k=2)
             assert results, "Expected at least one result"
-            assert results[0]["csv_path"] == "data/a.csv", (
+            assert results[0].csv_path == "data/a.csv", (
                 f"Expected doc_a (họ_tên) to rank first, got: {results}"
             )
         finally:

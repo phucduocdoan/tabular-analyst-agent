@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from agents.tabular_agent.pandas_solver.helpers.grounding import (
+from agents.tabular_agent.solve.grounding import (
     build_solve_context,
     parse_profile_payload,
     summarize_solve_context,
@@ -54,13 +54,15 @@ def test_parse_profile_payload_returns_none_on_garbage():
 
 
 def test_build_solve_context_allowed_paths():
+    question = "Tổng amount của đơn paid là bao nhiêu?"
     raw = _make_raw(_PROFILE)
     parsed = parse_profile_payload(raw)
     context = build_solve_context(
-        "Tổng amount của đơn paid là bao nhiêu?",
+        question,
         [("data/orders.csv", parsed)],
         schema_mode="general",
     )
+    assert context["question"] == question
     assert context["allowed_csv_paths"] == ["data/orders.csv"]
 
 
