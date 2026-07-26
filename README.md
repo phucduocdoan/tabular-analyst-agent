@@ -8,41 +8,37 @@ Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat stream
 
 ## Tổng quan luồng
 
-**Indexing** (async, xảy ra khi upload file):
+**Indexing** (async, khi upload file):
 
 ```mermaid
 flowchart LR
-    UP[/"Upload<br/>CSV / XLSX"/] --> PROF["profile<br/>schema + samples"]
-    PROF --> DESC["LLM describe<br/>catalog entry"]
-    DESC --> EMB["embed<br/>+ BM25 tokenize"]
-    EMB --> DB[("ParadeDB<br/>pgvector + BM25")]
+    UP[/Upload CSV/XLSX/] --> PROF[profile] --> DESC[LLM describe] --> EMB[embed + BM25] --> DB[(ParadeDB)]
 ```
 
 **Query** (mỗi lượt hỏi):
 
 ```mermaid
 flowchart TD
-    Q[/"Câu hỏi tiếng Việt"/] --> ENTRY{Workflow<br/>mode?}
-    ENTRY -->|chat| ORCH["orchestrate<br/>resolve + phân loại action"]
-    ENTRY -->|competition| PLANQ["plan_query<br/>rewrite + HyDE + multi-query"]
+    Q[/Câu hỏi/] --> E{mode?}
+    E -->|chat| ORCH[orchestrate]
+    E -->|competition| PLAN[plan_query]
 
-    ORCH -.->|chitchat<br/>no_data_needed| DIRECT["direct_answer"]
+    ORCH -.->|chitchat / no_data| DIRECT[direct_answer]
     ORCH -.->|reuse_previous| SOLVE
     ORCH -->|retrieve_new| RETR
-    PLANQ --> RETR
+    PLAN --> RETR
 
-    RETR["retrieval<br/>BM25 + vector + RRF"] --> VERIFY["verify_coverage<br/>lọc doc_id thừa"]
-    VERIFY -.->|0 file| NOFILES["no_files"]
-    VERIFY -->|≥1 file| SOLVE
-
-    SOLVE["solve<br/>profile → REPL loop (run_code) → guard"] --> FORMAT["format_answer"]
-
-    FORMAT --> ANS[/"answer<br/>số / chuỗi / bool"/]
+    RETR[retrieval BM25+vector+RRF] --> VER[verify_coverage]
+    VER -.->|0 file| NOFILES[no_files]
+    VER --> SOLVE[solve REPL loop]
+    SOLVE --> FMT[format_answer] --> ANS[/answer/]
     DIRECT --> ANS
     NOFILES --> ANS
 ```
 
-Graph là **deterministic LangGraph, không tool ở top-level**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong node `solve`, LLM gọi tool `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback (không còn sub-graph riêng). Chi tiết ở `docs/ARCHITECTURE.md` và lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
+Cả `orchestrate` (khi `retrieve_new`) và `plan_query` đều sinh `rewritten_query` + `multi_queries` + `hyde` trước khi vào `retrieval` — khác biệt: `orchestrate` còn phân loại chitchat/reuse/no_data cho multi-turn, `plan_query` luôn plan (single-turn benchmark).
+
+Graph là **deterministic LangGraph, không tool ở top-level**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong `solve`, LLM gọi `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback. Chi tiết ở `docs/ARCHITECTURE.md`.
 
 ### Hai schema mode × hai workflow mode
 
@@ -323,22 +319,31 @@ uv run pytest tests/live/test_endpoints_live.py -q
 
 ## Biến môi trường
 
-| Biến | Mặc định | Mô tả |
-|---|---|---|
-| `GOOGLE_API_KEY` | *(bắt buộc)* | Google AI Studio key |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Model dùng cho LLM calls |
-| `EMBEDDING_MODEL` | `bkai-foundation-models/vietnamese-bi-encoder` | Local bi-encoder (768-dim) |
-| `EMBEDDING_DEVICE` | `cpu` | `cuda` / `cpu` |
-| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb` | Postgres + pgvector |
-| `SCHEMA_MODE` | `general` | `general` / `bctc` |
-| `EXECUTION_BACKEND` | `local` | `local` / `docker` |
-| `SANDBOX_IMAGE` | `data-chat-sandbox:latest` | Docker image cho sandbox |
-| `AGENT_RUN_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.run()` |
-| `AGENT_STREAM_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.stream()` |
-| `REPL_MAX_STEPS` | `10` | Số bước tối đa của REPL loop trong `solve` node |
-| `MAX_ATTEMPTS` | `10` | Cap retry cho execute_python (legacy) |
-| `MAX_PROMPT_TURNS` | `3` | Số turn gần nhất giữ lại khi feed vào node orchestrate |
-| `MAX_EXECUTE_PYTHON_STDOUT_CHARS` | `4000` | Trần stdout mỗi step REPL trước khi feed lại LLM |
-| `AGENT_WORKFLOW_MODE` | `chat` | `chat` (orchestrate + multi-turn) / `competition` (plan_query, single-turn) |
-| `LLM_BACKEND` | `gemini` | `gemini` (Google AI Studio) / `vllm` (OpenAI-compatible endpoint) |
-| `RETRIEVER_BACKEND` | `paradedb` | `paradedb` (BM25+vector native SQL) / `local` (in-memory, batch only) |
+```env
+# --- Bắt buộc ---
+GOOGLE_API_KEY=...
+
+# --- Model & embedding ---
+GEMINI_MODEL=gemini-2.5-flash
+EMBEDDING_MODEL=bkai-foundation-models/vietnamese-bi-encoder   # local bi-encoder, 768-dim
+EMBEDDING_DEVICE=cpu                                           # cpu | cuda
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5440/csvdb
+
+# --- Mode ---
+SCHEMA_MODE=general              # general | bctc
+AGENT_WORKFLOW_MODE=chat         # chat (multi-turn) | competition (single-turn)
+LLM_BACKEND=gemini               # gemini | vllm (OpenAI-compatible)
+RETRIEVER_BACKEND=paradedb       # paradedb (BM25+vector) | local (in-memory, batch only)
+
+# --- Sandbox ---
+EXECUTION_BACKEND=local          # local | docker
+SANDBOX_IMAGE=data-chat-sandbox:latest
+
+# --- Timeouts & limits ---
+AGENT_RUN_TIMEOUT_SECONDS=180
+AGENT_STREAM_TIMEOUT_SECONDS=180
+REPL_MAX_STEPS=10                # bước tối đa của REPL loop trong solve node
+MAX_ATTEMPTS=10                  # cap retry execute_python (legacy)
+MAX_PROMPT_TURNS=3               # số turn gần nhất giữ khi feed vào orchestrate
+MAX_EXECUTE_PYTHON_STDOUT_CHARS=4000   # trần stdout mỗi step REPL
+```
