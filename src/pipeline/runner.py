@@ -66,10 +66,7 @@ async def run_batch(
             question = item["question"]
 
             tables = retriever.retrieve(question, top_k=settings.retrieval_top_k)
-
-            relevant_docs = [t.doc_id for t in tables]
-            relevant_tables = [f"{t.doc_id}|0" for t in tables]
-            csv_path = tables[0].csv_path if tables else ""
+            kept_tables = tables
 
             pandas_query = ""
             result: float | None = None
@@ -78,11 +75,19 @@ async def run_batch(
                 agent = TabularAgent(
                     session_id=f"pipeline_{uuid.uuid4().hex[:12]}",
                     schema_mode=schema_mode,
+                    workflow_mode="competition",
                 )
-                result, last_code = await agent.run(question, tables, data_dir, debug=debug)
+                result, last_code, kept_tables = await agent.run(
+                    question, tables, data_dir, debug=debug,
+                )
                 pandas_query = last_code or ""
             except Exception as exc:
                 print(f"[Q{qid}] error: {exc}")
+
+            final_tables = kept_tables or tables
+            relevant_docs = [t.doc_id for t in final_tables]
+            relevant_tables = [f"{t.doc_id}|0" for t in final_tables]
+            csv_path = final_tables[0].csv_path if final_tables else ""
 
             print(f"[Q{qid}] docs={relevant_docs[:2]} answer={result}")
 

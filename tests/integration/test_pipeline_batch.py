@@ -25,7 +25,7 @@ def test_pipeline_output_has_required_fields(catalog_path, mock_data_dir):
     questions = [{"id": "q1", "question": "Doanh thu VNM 2024?"}]
 
     mock_agent = MagicMock()
-    mock_agent.run = AsyncMock(return_value=(9876543.0, "result = 9876543.0\nprint(result)"))
+    mock_agent.run = AsyncMock(return_value=(9876543.0, "result = 9876543.0\nprint(result)", tables))
 
     with patch("pipeline.runner.load_inmemory_retriever", return_value=mock_retriever), \
          patch("pipeline.runner.TabularAgent", return_value=mock_agent):
