@@ -11,13 +11,13 @@ Bản build order gốc dưới đây (F-00 → F-61) được lập kế hoạc
 
 | Feature gốc | Trạng thái hiện tại |
 |---|---|
-| F-10 Query Parser | ✅ Node `intent` (structured output) + `rewrite` (multi-query + HyDE, 3 LLM song song) |
+| F-10 Query Parser | ✅ Node `orchestrate` (chat) / `plan_query` (competition) — single structured LLM call gộp intent + rewrite + HyDE + multi-query |
 | F-11 BM25 Retriever | ✅ `rag/retriever/bm25.py` (batch) |
 | F-30 Embedder | ✅ `rag/catalog` (`build_catalog_entry` + `build_index_text`) + ParadeDB (pgvector + pg_search, chat) |
 | F-31 Hybrid Retriever | ✅ `InMemoryHybridRetriever` (BM25 + semantic + RRF) — batch; chat dùng `ParadeDBHybridRetriever` (native BM25 `@@@` + vector cosine, weighted RRF per query + RRF fuse across queries). Dispatch qua `rag/retriever/factory.py::make_retrieve_fn` theo `RETRIEVER_BACKEND` |
-| F-21 Code Generator | ✅ Node `repl_loop` trong **PandasSolver** sub-graph — LLM gọi tool `run_code` iteratively |
-| F-22 Sandbox Executor | ✅ `tools/sandbox.py` — gọi từ `repl_loop` qua `execute_python_code` |
-| F-40 Self-Healing Executor | ✅ REPL loop trong `repl_loop` node — LLM thấy stdout/traceback sau mỗi bước, tự sửa ngay trong lần gọi tiếp theo; tối đa `REPL_MAX_STEPS=8` bước. Không còn `REPAIR_SUFFIX` hay retry graph. |
+| F-21 Code Generator | ✅ REPL loop inline trong node `solve` — LLM gọi tool `run_code` iteratively (không còn sub-graph PandasSolver) |
+| F-22 Sandbox Executor | ✅ `tools/sandbox.py` — gọi từ `solve` qua `execute_python_code` |
+| F-40 Self-Healing Executor | ✅ REPL loop trong node `solve` — LLM thấy stdout/traceback sau mỗi bước, tự sửa ngay trong lần gọi tiếp theo; tối đa `REPL_MAX_STEPS=10` bước. Không còn `REPAIR_SUFFIX` hay retry graph. |
 | F-50 Output Formatter | ✅ Node `format_answer` + batch runner |
 | F-51 Batch Runner | ✅ `pipeline/runner.py` |
 | F-61 Chatbot UI | ✅ `api/routers/chat.py` SSE + `static/index.html` |
@@ -295,10 +295,10 @@ class HybridRetriever:
 
 #### F-40 · Self-Healing Executor ✅ Done (REPL loop)
 
-LLM gọi tool `run_code` iteratively trong `repl_loop` node. Sau mỗi bước, LLM thấy stdout + stderr qua ToolMessage và tự sửa trong lần gọi tiếp theo — không cần `REPAIR_SUFFIX` hay retry graph.
+LLM gọi tool `run_code` iteratively **inline trong node `solve`** (không còn sub-graph). Sau mỗi bước, LLM thấy stdout + stderr qua ToolMessage và tự sửa trong lần gọi tiếp theo — không cần `REPAIR_SUFFIX` hay retry graph.
 
 ```
-REPL_MAX_STEPS = 8   # config.repl_max_steps
+REPL_MAX_STEPS = 10  # config.repl_max_steps
 tool_choice = "any"  # Gemini  |  "required" cho vLLM
 ```
 
@@ -312,7 +312,7 @@ for _ in range(max_steps):
     if has_result: break                               # thoát sớm khi có kết quả
 ```
 
-**Verify:** Test với câu có lỗi NameError lần đầu — LLM sửa được ở bước tiếp theo (`test_graph_retry.py`).
+**Verify:** Test với câu có lỗi NameError lần đầu — LLM sửa được ở bước tiếp theo (`tests/unit/agent/solve/`).
 
 ---
 

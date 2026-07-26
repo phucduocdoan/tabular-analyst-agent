@@ -11,29 +11,34 @@ Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat stream
 ```mermaid
 flowchart LR
     UP["Upload CSV / XLSX"] --> PROF["profile + LLM describe"] --> INDEX["embed + upsert pgvector"] --> RETRIEVE
-    Q["Câu hỏi"] --> INTENT["intent"]
-    INTENT -->|analysis| REWRITE["rewrite"] --> RETRIEVE["retrieval<br/>(multi-query + HyDE + RRF)"] --> VERIFY["verify_coverage"]
-    INTENT -->|chitchat| CHITCHAT["chitchat"] --> ANSWER
+    Q["Câu hỏi"] --> ORCH["orchestrate<br/>(chat) hoặc plan_query (competition)"]
+    ORCH -->|analysis| RETRIEVE["retrieval<br/>(multi-query + HyDE + RRF)"] --> VERIFY["verify_coverage"]
+    ORCH -->|chitchat / no_data_needed| DIRECT["direct_answer"] --> ANSWER
+    ORCH -->|reuse_previous| SOLVE
 
-    VERIFY -->|có file| SOLVE
+    VERIFY -->|có file| SOLVE["solve<br/>profile → REPL loop → guard"]
     VERIFY -->|rỗng| NOFILES["no_files"] --> ANSWER
-
-    subgraph SUB["PandasSolver sub-graph"]
-        direction TB
-        SOLVE["profile_and_ground → repl_loop → validate_result"]
-    end
 
     SOLVE --> FORMAT["format_answer"] --> ANSWER["answer (số / chuỗi / bool)"]
 ```
 
-Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`intent`, `rewrite`, `repl_loop`, `format_answer`, `chitchat`); code-generation được cô lập trong compiled sub-graph `PandasSolver` — LLM gọi tool `run_code` iteratively, tự sửa lỗi qua stdout/traceback. Chi tiết ở `docs/ARCHITECTURE.md` và changelog refactor ở `docs/IMRPOVE.md`.
+Graph là **deterministic LangGraph, không tool**. LLM chỉ nằm trong node cụ thể (`orchestrate`/`plan_query`, `verify_coverage`, `solve`, `format_answer`); trong node `solve`, LLM gọi tool `run_code` iteratively qua REPL loop và tự sửa lỗi qua stdout/traceback (không còn sub-graph riêng). Chi tiết ở `docs/ARCHITECTURE.md` và lộ trình refactor ở `docs/REFACTOR_PLAN.md`.
 
-### Hai schema mode
+### Hai schema mode × hai workflow mode
 
-| Mode | Mô tả | Retrieval |
+Schema mode (`SCHEMA_MODE`):
+
+| Mode | Mô tả | Prompt domain |
 |---|---|---|
-| `general` (default) | Bất kỳ CSV/XLSX nào — catalog mô tả bằng LLM | BM25 + semantic + RRF (batch) / multi-query + HyDE + RRF pgvector (chat) |
-| `bctc` | BCTC Việt Nam — naming convention `{TICKER}_{TYPE}_{YEAR}.csv` | Query parser (company + year) → hard filter → BM25 + semantic |
+| `general` (default) | Bất kỳ CSV/XLSX nào — catalog mô tả bằng LLM | Rule chung |
+| `bctc` | BCTC Việt Nam — naming `{TICKER}_{YEAR}_bctc.csv` | Bổ sung rule domain BCTC (bcdk/kqkd/lctt/tm, ROE/ROA…) |
+
+Workflow mode (`AGENT_WORKFLOW_MODE`):
+
+| Mode | Entry node | Đặc điểm |
+|---|---|---|
+| `chat` (default) | `orchestrate` | Multi-turn, hỗ trợ chitchat / reuse file lượt trước / no_data_needed |
+| `competition` | `plan_query` | Single-turn, câu hỏi độc lập, không chitchat — dùng cho batch benchmark |
 
 ---
 
@@ -42,20 +47,19 @@ Orchestrator là **deterministic LangGraph, không tool**. LLM chỉ nằm trong
 ```
 src/
   agents/
-    base/                  # BaseAgent (model + tools + checkpointer)
+    base/                  # BaseAgent (model + checkpointer)
     tabular_agent/
-      agent.py             # TabularAgent — .run() cho batch, .stream() cho chat; instantiate PandasSolver
-      graph.py             # Orchestrator: intent → (chitchat | rewrite → retrieval → verify_coverage → solve → format_answer)
-      node.py              # intent, rewrite, retrieval, verify_coverage, solve, format_answer, chitchat, no_files
-      state.py             # TabularState + _fresh_turn_state (reset scratch per-turn)
-      prompt.py            # FORMAT_ANSWER_PROMPT, NO_FILES_ANSWER, SOLVE_FAILED_ANSWER, CHITCHAT_SYSTEM_PROMPT
-      pandas_solver/         # Compiled sub-graph — invoked from `solve` node via ainvoke
-        agent.py           # PandasSolver(BaseAgent) — get_codegen_llm (low-temp)
-        graph.py           # build_solve_graph: profile_and_ground → repl_loop → validate_result
-        node.py            # profile_and_ground, make_repl_loop_node, validate_result_node
-        state.py           # SolveState TypedDict (question, tables, code, payload, error, result, evidence, ...)
-        prompt.py          # get_repl_system + GENERAL_DATA_RULES (+ optional BCTC)
-        helpers/           # async helpers (KHÔNG phải @tool): profile, grounding, guards, validation (unused)
+      agent.py             # TabularAgent — .run() cho batch, .stream() cho chat
+      graph.py             # build_graph: (orchestrate | plan_query) → retrieval → verify_coverage → solve → format_answer
+      node.py              # orchestrate, plan_query, direct_answer, retrieval, verify_coverage, solve, format_answer, no_files
+      state.py             # TabularState (per-turn scratch + persistent messages)
+      schemas.py           # OrchestrationOutput, QueryPlanOutput, VerifyCoverageOutput (structured outputs)
+      prompt.py            # ORCHESTRATE_PROMPT, COMPETITION_QUERY_PLAN_PROMPT, VERIFY_COVERAGE_PROMPT, get_repl_system, get_format_answer_system
+      utils.py             # compact_messages (last-N turns), get_last_human_content, parse_execute_python_result
+      solve/               # solve_node helpers (KHÔNG phải sub-graph — inline trong node.py::solve_node)
+        profile.py         # profile_file_core (+ content-hash cache)
+        grounding.py       # build_solve_context / format_solve_context (compact schema)
+        guards.py          # guard_result — reject None/NaN/Inf/non-zero exit
 
   rag/
     catalog/               # build catalog cho general/bctc
@@ -230,6 +234,19 @@ uv run python -m pipeline.runner --questions ... --catalog ... --output predicti
 
 ---
 
+## Benchmarks
+
+BCTC benchmark, `SCHEMA_MODE=bctc` + `AGENT_WORKFLOW_MODE=competition`, `gemini-2.5-flash`, ParadeDB retriever. Chạy lại sau khi verify_coverage filter theo doc_id + prompt kèm rule BCTC (2026-07-26):
+
+| Bộ câu hỏi | N | Weighted | Retrieval F2 | Answer | Execution |
+|---|---:|---:|---:|---:|---:|
+| Hard (`bctc_hard_questions.json`) | 9 | **1.0000** | 1.0000 | 1.000 (9/9) | 1.000 (9/9) |
+| Complex (`bctc_complex_questions.json`) | 10 | **1.0000** | 1.0000 | 1.000 (10/10) | 1.000 (10/10) |
+
+Weighted = 0.5·retrieval_F2_macro + 0.25·answer_accuracy + 0.25·execution_accuracy.
+
+---
+
 ## Execution backend
 
 ### Local (mặc định)
@@ -298,6 +315,10 @@ uv run pytest tests/live/test_endpoints_live.py -q
 | `SANDBOX_IMAGE` | `data-chat-sandbox:latest` | Docker image cho sandbox |
 | `AGENT_RUN_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.run()` |
 | `AGENT_STREAM_TIMEOUT_SECONDS` | `180` | Timeout cho `TabularAgent.stream()` |
-| `REPL_MAX_STEPS` | `8` | Số bước tối đa của REPL loop trong PandasSolver |
+| `REPL_MAX_STEPS` | `10` | Số bước tối đa của REPL loop trong `solve` node |
+| `MAX_ATTEMPTS` | `10` | Cap retry cho execute_python (legacy) |
+| `MAX_PROMPT_TURNS` | `3` | Số turn gần nhất giữ lại khi feed vào node orchestrate |
+| `MAX_EXECUTE_PYTHON_STDOUT_CHARS` | `4000` | Trần stdout mỗi step REPL trước khi feed lại LLM |
+| `AGENT_WORKFLOW_MODE` | `chat` | `chat` (orchestrate + multi-turn) / `competition` (plan_query, single-turn) |
 | `LLM_BACKEND` | `gemini` | `gemini` (Google AI Studio) / `vllm` (OpenAI-compatible endpoint) |
 | `RETRIEVER_BACKEND` | `paradedb` | `paradedb` (BM25+vector native SQL) / `local` (in-memory, batch only) |
