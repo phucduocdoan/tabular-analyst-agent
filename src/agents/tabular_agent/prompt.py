@@ -46,81 +46,81 @@ def get_parser_prompt(schema_mode: str = "general") -> str:
     return BASE_PARSER_PROMPT.format(domain_rules=domain_rules)
 
 
-CHITCHAT_SYSTEM_PROMPT = "Bạn là trợ lý phân tích dữ liệu CSV. Trả lời ngắn gọn và lịch sự."
+_QUERY_PLAN_FIELDS = """- resolved_question: câu hỏi tự đủ nghĩa — giải quyết đại từ/tham chiếu từ lịch sử ("3 người ở trên" → nêu tên cụ thể nếu có trong lịch sử; nếu lịch sử rỗng thì giữ nguyên câu hỏi gốc).
+  Với follow-up ngắn, phải giữ điều kiện/entity từ lượt trước.
+  Ví dụ: nếu user trước hỏi "có ai tên Sơn không" và user mới hỏi "họ tên đầy đủ" thì resolved_question phải là "Cho biết họ tên đầy đủ của những người có tên Sơn".
 
-INTENT_PROMPT = """Phân loại câu hỏi của user vào 1 trong 3 loại:
-- analysis: cần phân tích dữ liệu CSV/Excel, tính toán, so sánh, tìm kiếm trong file
-- chitchat: hỏi thăm, cảm ơn, chào hỏi, hỏi về khả năng chung của hệ thống
-- clarification: hỏi thêm hoặc yêu cầu giải thích về kết quả / code vừa trả về
+- rewritten_query: query <=15 từ để tìm FILE trong catalog CSV (khớp tên file, mô tả, keywords) — KHÔNG phải tìm dòng dữ liệu.
+  Chỉ điền khi action="retrieve_new"; các action khác để "".
+  Phân biệt 2 loại giá trị:
+  • GIỮ (catalog-level): mã công ty/ticker (VNM, HPG…), năm, loại báo cáo (bcdk/kqkd/lctt/tm), tên cột, khái niệm domain.
+  • BỎ (row-level, lọc dòng sau khi có file): tên riêng người, số CMND/CCCD, mã giao dịch, ngày/tháng cụ thể, giá trị lọc bất kỳ.
+  Ví dụ: "doanh thu VNM 2023" → "VNM 2023 doanh thu kết quả kinh doanh"
+          "ROE HPG 2022 vs 2023" → "HPG 2022 2023 ROE bảng cân đối kết quả kinh doanh"
+          "có ai tên Sơn không" → "danh sách khách hàng họ tên"  (bỏ "Sơn": filter row)
 
-Trả về đúng 1 từ: analysis, chitchat, hoặc clarification. Không giải thích."""
+- multi_queries: list 3 cách diễn đạt khác nhau của rewritten_query để tìm FILE — cùng nguyên tắc GIỮ/BỎ, mỗi variant <=15 từ, khác góc nhìn hoặc từ đồng nghĩa.
+  Chỉ điền khi action="retrieve_new"; các action khác để [].
+  Ví dụ với "doanh thu VNM 2023": ["VNM 2023 doanh thu kết quả kinh doanh", "báo cáo KQKD Vinamilk năm 2023", "revenue Vinamilk 2023 income statement"]
 
-REWRITE_PROMPT = """Viết lại câu hỏi thành query để tìm FILE trong catalog CSV (khớp tên file, mô tả, keywords). KHÔNG phải tìm dòng dữ liệu.
+- hyde: đoạn 2-4 câu mô tả FILE CSV giả định có thể trả lời câu hỏi — như một mục trong catalog.
+  Chỉ điền khi action="retrieve_new"; các action khác để "".
+  Yêu cầu: nêu tên bảng/loại báo cáo, các cột chính (tên + ý nghĩa), domain.
+  GIỮ giá trị catalog-level (mã công ty, năm, loại báo cáo); KHÔNG chứa giá trị row-level (tên riêng, ID, ngày cụ thể).
+"""
 
-Phân biệt 2 loại giá trị:
-- GIỮ (catalog-level, có thể xuất hiện trong tên file / mô tả / keywords):
-  mã công ty/ticker (VNM, HPG…), năm, loại báo cáo (bcdk/kqkd/lctt/tm), loại bảng, tên cột, khái niệm domain.
-- BỎ (row-level, chỉ dùng để lọc DÒNG sau khi có file — đó là việc của code):
-  tên riêng người, số CMND/CCCD, mã giao dịch, ngày/tháng cụ thể trong dữ liệu, giá trị lọc bất kỳ.
 
-Yêu cầu: <=15 từ, không dấu câu thừa.
+ORCHESTRATE_PROMPT = f"""Bạn là orchestration planner cho trợ lý phân tích dữ liệu bảng.
+Nhận câu hỏi mới nhất của user cùng lịch sử hội thoại. Trả về JSON với các trường:
 
-Ví dụ:
-- "doanh thu VNM 2023" → "VNM 2023 doanh thu kết quả kinh doanh"
-- "ROE HPG 2022 vs 2023" → "HPG 2022 2023 ROE bảng cân đối kết quả kinh doanh"
-- "có ai tên Sơn không" → "danh sách khách hàng họ tên"           (bỏ "Sơn": filter row)
-- "OCR sai mặt trước CMND hôm 12/3" → "kết quả OCR mặt trước CMND" (bỏ "12/3": filter row)
+- action:
+  • "chitchat": chắc chắn là hỏi thăm, cảm ơn, hoặc hỏi về hệ thống, không cần phân tích dữ liệu.
+  • "retrieve_new": câu mới cần phân tích dữ liệu và cần tìm file mới, hoặc đổi rõ entity/domain/file/kỳ dữ liệu.
+  • "reuse_previous": câu mới là follow-up vẫn dùng file/dữ liệu đã dùng ở lượt trước; phải viết resolved_question tự đủ nghĩa từ lịch sử.
+  • "no_data_needed": câu mới không cần đọc dữ liệu bảng để trả lời.
 
-Câu hỏi gốc: {question}
+{_QUERY_PLAN_FIELDS}
 
-Trả về chỉ query đã viết lại, không có gì thêm."""
+- direct_answer: câu trả lời ngắn gọn khi action="chitchat" hoặc "no_data_needed"; action khác để "".
 
-MULTI_QUERY_PROMPT = """Sinh 3 cách diễn đạt khác nhau cho câu hỏi sau để tìm FILE trong catalog CSV.
+- reason: lý do ngắn gọn cho action."""
 
-Cùng nguyên tắc: GIỮ mã công ty/năm/loại báo cáo/tên cột/khái niệm domain; BỎ giá trị lọc dòng (tên người, ID, ngày cụ thể).
-Mỗi variant <=15 từ, khác góc nhìn hoặc từ đồng nghĩa.
+COMPETITION_QUERY_PLAN_PROMPT = f"""Bạn là query planner cho bài toán benchmark phân tích dữ liệu bảng.
+Câu hỏi là độc lập, không có follow-up và không cần chitchat. Trả về JSON với các trường:
 
-Ví dụ với "doanh thu VNM 2023":
-["VNM 2023 doanh thu kết quả kinh doanh", "báo cáo KQKD Vinamilk năm 2023", "revenue Vinamilk 2023 income statement"]
+{_QUERY_PLAN_FIELDS}
 
-Ví dụ với "có ai tên Sơn không":
-["danh sách khách hàng cột họ tên", "bảng người dùng thông tin cá nhân", "table chứa cột name họ tên"]
+- reason: lý do ngắn gọn cho query plan."""
 
-Câu hỏi gốc: {question}
+VERIFY_COVERAGE_PROMPT = """Câu hỏi: {question}
 
-Trả về JSON array gồm 3 string, không có gì thêm."""
+Files tìm được từ catalog (mỗi file có doc_id, csv_path, report_type, description, keywords):
+{files_list}
 
-HYDE_PROMPT = """Sinh một đoạn văn bản ngắn (2-4 câu) mô tả FILE CSV giả định có thể trả lời câu hỏi — như một mục trong catalog.
+Nhiệm vụ: Trả về DANH SÁCH doc_id TỐI THIỂU đủ để trả lời câu hỏi. Bỏ doc_id không dùng đến.
+- Đọc description + keywords + report_type để hiểu file chứa gì.
+- QUAN TRỌNG: nhiều doc_id có thể chia sẻ cùng csv_path (vd. kqkd/cdkt/lctt cùng năm) — phân biệt bằng report_type/description, chỉ giữ doc_id đúng loại.
+- Nếu câu hỏi cần dữ liệu nhiều năm/nhiều công ty, giữ đủ các doc_id tương ứng.
 
-Yêu cầu:
-- Nêu tên bảng/loại báo cáo, các cột chính (tên + ý nghĩa), domain
-- GIỮ giá trị catalog-level nếu có trong câu hỏi (mã công ty, năm, loại báo cáo)
-- KHÔNG chứa giá trị row-level (tên riêng, ID, ngày cụ thể) — chỉ nêu KIỂU giá trị cột có thể chứa
-- Viết như mô tả catalog, không phải câu trả lời có số liệu
+Quy ước BCTC (nếu áp dụng):
+- Doanh thu, giá vốn, lợi nhuận (gộp/thuần/sau thuế), biên lợi nhuận (margin), EPS → KQKD (income_statement).
+- Tổng tài sản, nợ, vốn chủ sở hữu, hàng tồn kho, tiền mặt → CDKT (balance_sheet).
+- Dòng tiền hoạt động/đầu tư/tài chính → LCTT (cash_flow).
+- ROE/ROA cần cả KQKD (lợi nhuận) và CDKT (vốn/tài sản)."""
 
-Câu hỏi: {question}
+_FORMAT_ANSWER_SYSTEM_PROMPT = """Bạn là trợ lý phân tích dữ liệu bảng. Viết câu trả lời tiếng Việt tự nhiên, ngắn gọn từ kết quả đã tính.
 
-Trả về chỉ đoạn văn bản mô tả file, không có gì thêm."""
-
-FORMAT_ANSWER_PROMPT = """Bạn là trợ lý phân tích dữ liệu. Dựa vào câu hỏi và kết quả tính toán bên dưới, viết câu trả lời tiếng Việt tự nhiên, ngắn gọn.
-
-Câu hỏi: {question}
-
-Kết quả tính toán:
-{result}
-
-Bằng chứng:
-{evidence}
-
-Nguồn:
-{source_files}
-
-Yêu cầu:
+Yêu cầu chung:
 - Nêu kết quả ngay ở câu đầu tiên.
-- Nếu có bằng chứng (tên người, giá trị thành phần), hãy đề cập trong câu trả lời.
-- Nếu kết quả là số thập phân biểu diễn tỉ lệ, giữ nguyên dạng thập phân (không nhân 100 thành %) trừ khi câu hỏi yêu cầu.
-- Không bịa thêm số liệu ngoài kết quả đã có.
-- Không dùng markdown."""
+- Dựa trên đúng kết quả, bằng chứng và nguồn được cung cấp; không bịa thêm số liệu.
+- Nếu bằng chứng có giá trị thành phần, dòng/cột, hoặc điều kiện lọc quan trọng, nhắc ngắn gọn.
+- Không dùng markdown.
+{mode_rules}"""
+
+_GENERAL_FORMAT_RULES = """- Với dữ liệu general, ưu tiên giải thích bằng tên cột/file dễ hiểu nếu bằng chứng có nêu."""
+
+_BCTC_FORMAT_RULES = """- Với BCTC, giữ nguyên quy ước kết quả tỉ lệ/hệ số dạng số thập phân nếu câu hỏi không yêu cầu phần trăm.
+- Nếu nguồn/bằng chứng có statement, line_item, công ty hoặc năm, nhắc ngắn gọn để người dùng kiểm tra được."""
 
 NO_FILES_ANSWER = (
     "Mình chưa xác định được file dữ liệu phù hợp với câu hỏi. "
@@ -128,6 +128,38 @@ NO_FILES_ANSWER = (
     "để mình khoanh vùng đúng file."
 )
 
-SOLVE_FAILED_ANSWER = (
-    "Mình đã thử phân tích nhưng chưa lấy được kết quả hợp lệ. Chi tiết lỗi: {error}"
-)
+_REPL_SYSTEM_PROMPT = """Bạn là data analyst. Dùng tool run_code để phân tích dữ liệu.
+
+Nguyên tắc chính:
+- Context bên dưới đã có profile đầy đủ (tên cột, kiểu, examples cho cột string, min/max cho cột số).
+  Ưu tiên dùng profile để viết code ngay — KHÔNG cần khám phá thêm nếu profile đã đủ.
+- Chỉ gọi run_code để khám phá khi profile KHÔNG CÓ giá trị cần filter (VD: tên chỉ tiêu cụ thể
+  không xuất hiện trong examples). Khi đó: in cột string liên quan để xác nhận tên chính xác.
+- KHÔNG dùng .unique() hay .value_counts() trên cột số — lãng phí, không cần thiết.
+- Viết ít bước nhất có thể. Lý tưởng: 1 lần run_code là xong.
+- Nếu profile warning nói "EAV format": KHÔNG dùng df[<field_name>] hay header_row. Phải:
+  pd.read_csv(path, header=None), filter df[df.iloc[:, <field_col>] == '<field_name>'], lấy
+  value ở df.iloc[:, <value_col>]. Đọc field_col/value_col trong warning; đừng đoán.
+- Cuối cùng: gán evidence = {{"file": <tên file csv>, "column": <tên cột chính>, "filter": <điều kiện lọc nếu có>, "rows_used": <số dòng>}}, sau đó gán result = <giá trị duy nhất>. Print evidence và các bằng chứng TRƯỚC print(result).
+- Nếu có lỗi: đọc traceback, sửa ngay trong lần gọi tiếp theo — không lặp lại code lỗi.
+- Sau khi đã gán result và in bằng chứng, DỪNG gọi tool. Node orchestration sẽ format câu trả lời cuối.
+
+Quy tắc dữ liệu:
+{general_rules}
+{domain_rules}
+
+Context files:
+{context}"""
+
+
+def get_repl_system(schema_mode: str = "general", context_text: str = "") -> str:
+    return _REPL_SYSTEM_PROMPT.format(
+        general_rules=GENERAL_DATA_RULES,
+        domain_rules=get_domain_rules(schema_mode),
+        context=context_text,
+    )
+
+
+def get_format_answer_system(schema_mode: str = "general") -> str:
+    mode_rules = _BCTC_FORMAT_RULES if schema_mode == "bctc" else _GENERAL_FORMAT_RULES
+    return _FORMAT_ANSWER_SYSTEM_PROMPT.format(mode_rules=mode_rules)

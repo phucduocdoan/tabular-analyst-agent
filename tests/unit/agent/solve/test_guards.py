@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from agents.tabular_agent.pandas_solver.helpers.guards import GuardResult, guard_result
+from agents.tabular_agent.solve.guards import GuardResult, guard_result
 
 
 def _payload(result, *, stdout="", has_result=True, exit_code=0):
@@ -89,7 +89,7 @@ def test_evidence_populated_from_stdout():
 
 def test_evidence_truncated_to_settings_limit():
     long_stdout = "x" * 10_000
-    with patch("agents.tabular_agent.pandas_solver.helpers.guards.settings") as mock_settings:
+    with patch("agents.tabular_agent.solve.guards.settings") as mock_settings:
         mock_settings.max_execute_python_stdout_chars = 100
         g = guard_result(_payload(1, stdout=long_stdout))
     assert g.ok is True

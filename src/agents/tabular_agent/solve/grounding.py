@@ -6,7 +6,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from typing import Any
 
-from agents.tabular_agent.helpers import parse_execute_python_result
+from agents.tabular_agent.utils import parse_execute_python_result
 
 
 def normalize_text(value: Any) -> str:
@@ -56,6 +56,7 @@ def build_solve_context(
 ) -> dict:
     query_norm = normalize_text(question)
     context = {
+        "question": question,
         "schema_mode": schema_mode,
         "allowed_csv_paths": [csv_path for csv_path, _ in profiled_files],
         "files": [],
