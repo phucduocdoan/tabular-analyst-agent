@@ -137,9 +137,14 @@ Nguyên tắc chính:
   không xuất hiện trong examples). Khi đó: in cột string liên quan để xác nhận tên chính xác.
 - KHÔNG dùng .unique() hay .value_counts() trên cột số — lãng phí, không cần thiết.
 - Viết ít bước nhất có thể. Lý tưởng: 1 lần run_code là xong.
+- Tìm text trên cột string (tên người, địa chỉ, mô tả, chỉ tiêu…): DÙNG
+  str.contains(kw, case=False, na=False). Chỉ dùng == khi cần khớp chính xác mã/enum ngắn
+  đã thấy trong examples (VD: "NAM"/"NỮ", "VNM", "T"/"F").
 - Nếu profile warning nói "EAV format": KHÔNG dùng df[<field_name>] hay header_row. Phải:
   pd.read_csv(path, header=None), filter df[df.iloc[:, <field_col>] == '<field_name>'], lấy
   value ở df.iloc[:, <value_col>]. Đọc field_col/value_col trong warning; đừng đoán.
+  Trong 'columns' của EAV, mỗi item là view ảo cho một field (name = tên field, examples =
+  giá trị mẫu) — không phải cột thực để df[name].
 - Cuối cùng: gán evidence = {{"file": <tên file csv>, "column": <tên cột chính>, "filter": <điều kiện lọc nếu có>, "rows_used": <số dòng>}}, sau đó gán result = <giá trị duy nhất>. Print evidence và các bằng chứng TRƯỚC print(result).
 - Nếu có lỗi: đọc traceback, sửa ngay trong lần gọi tiếp theo — không lặp lại code lỗi.
 - Sau khi đã gán result và in bằng chứng, DỪNG gọi tool. Node orchestration sẽ format câu trả lời cuối.

@@ -98,26 +98,38 @@ class WorkbookProfiler:
         header_row = self._detect_header_row(df_raw, ws)
 
         if fmt == "eav":
-            df = df_raw.copy()
-            col_names = [str(i) for i in range(df.shape[1])]
-            df.columns = col_names
+            df_view = df_raw.copy()
+            df_view.columns = [str(i) for i in range(df_view.shape[1])]
 
-            field_col, value_col = self._detect_eav_cols(df)
+            field_col, value_col = self._detect_eav_cols(df_view)
+            field_series = df_view.iloc[:, field_col]
+            value_series = df_view.iloc[:, value_col]
 
             subtotal_rows: list[int] = []
-            field_names = df.iloc[:, field_col].dropna().unique()[:20].tolist()
+            unique_fields = field_series.dropna().unique().tolist()
             warnings.append(
-                f"EAV format: each entity spans multiple rows. "
-                f"col[{field_col}] has field names {field_names}, col[{value_col}] has the value. "
-                f"Read with header=None. DO NOT use header_row."
+                f"EAV format: col[{field_col}] = tên field, col[{value_col}] = giá trị. "
+                f"Xem search_hint cho pattern indexing."
             )
             search_hint = (
                 "import pandas as pd\n"
                 f"df = pd.read_csv('FILENAME', header=None, dtype=str)\n"
-                f"# field_col={field_col}, value_col={value_col}\n"
-                f"results = df[(df[{field_col}]=='<field_name>') & (df[{value_col}].astype(str).str.contains('keyword', case=False, na=False))]\n"
-                f"print(results[{value_col}].tolist())"
+                f"mask = df.iloc[:, {field_col}] == '<field_name>'\n"
+                f"# case-insensitive substring:\n"
+                f"hits = df[mask & df.iloc[:, {value_col}].str.contains('keyword', case=False, na=False)]\n"
+                f"print(hits.iloc[:, {value_col}].tolist())"
             )
+
+            columns: list[dict] = []
+            _EAV_MAX_FIELDS = 40
+            for field_name in unique_fields[:_EAV_MAX_FIELDS]:
+                mask = field_series == field_name
+                col_info = self._profile_column(value_series[mask], str(field_name))
+                col_info["eav_field_col"] = field_col
+                col_info["eav_value_col"] = value_col
+                columns.append(col_info)
+
+            data_rows = len(df_view)
         else:
             header_vals = df_raw.iloc[header_row].tolist()
             df = df_raw.iloc[header_row + 1:].copy()
@@ -131,16 +143,16 @@ class WorkbookProfiler:
                 )
             search_hint = ""
 
-        columns = []
-        null_warn_count = 0
-        for col in list(df.columns)[:50]:
-            col_info = self._profile_column(df[col], str(col))
-            columns.append(col_info)
-            if col_info.get("null_pct", 0) > 0.9 and null_warn_count < 3:
-                warnings.append(f"Column '{col}' is {int(col_info['null_pct']*100)}% null")
-                null_warn_count += 1
+            columns = []
+            null_warn_count = 0
+            for col in list(df.columns)[:50]:
+                col_info = self._profile_column(df[col], str(col))
+                columns.append(col_info)
+                if col_info.get("null_pct", 0) > 0.9 and null_warn_count < 3:
+                    warnings.append(f"Column '{col}' is {int(col_info['null_pct']*100)}% null")
+                    null_warn_count += 1
 
-        data_rows = len(df) - len(subtotal_rows)
+            data_rows = len(df) - len(subtotal_rows)
 
         raw_rows = []
         for _, row in df_raw.head(6).iterrows():
