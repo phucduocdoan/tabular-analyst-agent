@@ -142,7 +142,7 @@ function buildTable(headerLine, bodyLines) {
     const tr=body.insertRow();
     const cells=pipeCells(l);
     for(let k=0;k<n;k++){
-      const c=cells[k]||''; const td=tr.insertCell(); td.textContent=c;
+      const c=cells[k]; const td=tr.insertCell(); td.textContent=c;
       if(/^[-+]?(\d[\d.,]*|[.,]\d[\d.,]*)\s*%?$/.test(c)) td.className='num';
     }
   });
@@ -212,11 +212,13 @@ function markActive(sid) {
 
 let switchToken = 0;      // bumped on every thread change; streams and history loads compare against it
 const busy = new Set();   // thread ids with an answer still streaming
+let historyLoading = false;  // Send stays off until earlier turns are drawn
+const syncSend = () => { sendBtn.disabled = historyLoading || busy.has(sessionId); };
 async function switchSession(sid) {
   if (sid === sessionId) return;
   const token = ++switchToken;
   sessionId = sid;
-  sendBtn.disabled = busy.has(sid);
+  historyLoading = true; syncSend();
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -224,10 +226,11 @@ async function switchSession(sid) {
   addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8));
   markActive(sid);
   const status = busy.has(sid) ? addMessage('sys', 'Still answering… the reply will appear when it is done') : null;
-  await loadHistory(sid, token, status);
+  try { await loadHistory(sid, token, status); }
+  finally { if (token === switchToken) { historyLoading = false; syncSend(); } }
 }
 
-// Render a thread's stored messages. A newer switch, or a message sent while loading, wins.
+// Render a thread's stored messages; a newer switch wins.
 // "replace" is an element (status line) to drop when the history lands; reload=true clears the view first.
 async function loadHistory(sid, token, replace, reload = false) {
   let history;
@@ -237,7 +240,7 @@ async function loadHistory(sid, token, replace, reload = false) {
     history = await r.json();
   } catch (_) { return; }
   if (token !== switchToken || sessionId !== sid) return;
-  if (reload ? busy.has(sid) : messages.querySelector('.msg.user')) return;
+  if (reload && busy.has(sid)) return;
   if (reload) { messages.innerHTML = ''; addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8)); }
   history.forEach(m => {
     const el = addMessage(m.role);
@@ -248,10 +251,11 @@ async function loadHistory(sid, token, replace, reload = false) {
 
 async function newSession() {
   switchToken++;
+  historyLoading = false;
   const r = await fetch('/api/session', {method:'POST'});
   const j = await r.json();
   sessionId = j.session_id;
-  sendBtn.disabled = false;  // brand-new thread cannot be busy
+  syncSend();  // brand-new thread cannot be busy
   document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -346,7 +350,7 @@ sendBtn.onclick = async () => {
     // refresh sidebar so new thread title appears
     loadSessionList();
   } finally {
-    busy.delete(thread); sendBtn.disabled=busy.has(sessionId);
+    busy.delete(thread); syncSend();
     // user came back to this thread mid-stream: show the finished answer without a click
     if(!live() && sessionId===thread) loadHistory(thread, switchToken, null, true);
   }

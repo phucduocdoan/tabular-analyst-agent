@@ -14,7 +14,7 @@ _VI_CHARS = frozenset(
 # (so, ban, hay, bang, ...) are left out on purpose.
 _VI_PLAIN = frozenset(
     "bao nhieu doanh thu thang cua khong nao nhat thap tong trung binh theo cho toi "
-    "gi san pham khach hang luong".split()
+    "gi san pham khach luong".split()
 )
 
 
