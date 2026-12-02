@@ -194,3 +194,39 @@ def test_message_text_handles_string_and_block_content():
 def test_no_file_step_without_tables():
     events, _, _ = asyncio.run(_run_solve([], [], tables=[]))
     assert not any(d.get("id") == "file" for _, d in events)
+
+
+_TB = (
+    "Traceback (most recent call last):\n"
+    '  File "/home/x/proj/workspaces/abc123/_agent_code.py", line 1, in <module>\n'
+    "    net = kqkd['value'].values[0]\n"
+    "NameError: name 'kqkd' is not defined"
+)
+
+
+def test_error_step_hides_absolute_paths_from_traceback():
+    events = asyncio.run(_collect_step_events([
+        _payload(exit_code=1, stderr=_TB),
+        _payload(stdout="10\n", has_result=True, result=10),
+    ]))
+    err = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
+    assert err["status"] == "error"
+    assert "/home/x" not in err["content"]
+    assert '<workspace>/_agent_code.py", line 1' in err["content"]
+    assert "net = kqkd['value'].values[0]" in err["content"]
+    assert "NameError: name 'kqkd' is not defined" in err["content"]
+
+
+def test_exception_message_hides_absolute_paths():
+    events = asyncio.run(_collect_step_events([FileNotFoundError("missing /home/x/data/a.csv here")]))
+    err = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
+    assert "/home/x" not in err["content"]
+    assert "FileNotFoundError" in err["content"]
+
+
+def test_scrub_paths_keeps_relative_paths_and_arithmetic():
+    from agents.tabular_agent.node import _scrub_paths
+    text = "data/sales.csv a/b/c 10/2/5 x = (a / b) C:\\Users\\x\\f.py"
+    out = _scrub_paths(text)
+    assert out.startswith("data/sales.csv a/b/c 10/2/5 x = (a / b)")
+    assert "Users" not in out
