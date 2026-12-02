@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -73,9 +73,9 @@
   <aside id="sidebar">
     <div id="sidebar-header">
       <span class="sidebar-label">Threads</span>
-      <button id="toggle-sidebar" title="Thu gọn">‹</button>
+      <button id="toggle-sidebar" title="Collapse">‹</button>
     </div>
-    <button id="new-chat-btn">+ Cuộc hội thoại mới</button>
+    <button id="new-chat-btn">+ New thread</button>
     <div id="session-list"></div>
   </aside>
 
@@ -86,17 +86,17 @@
         <h2 style="margin-bottom:4px">Agents Data Chat</h2>
         <div style="color:#667;font-size:14px">CSV/XLSX · Gemini · local/Docker execution</div>
       </div>
-      <span class="pill" id="sessionLabel">đang tạo…</span>
+      <span class="pill" id="sessionLabel">starting…</span>
     </div>
     <div class="card upload">
       <input id="file" type="file" accept=".csv,.xls,.xlsx" />
       <button id="uploadBtn">Upload</button>
-      <span class="upload-status" id="uploadStatus">Chưa có file</span>
+      <span class="upload-status" id="uploadStatus">No file yet</span>
     </div>
     <div class="card" id="messages"></div>
     <div class="card composer">
-      <textarea id="input" placeholder="Ví dụ: Trong file này có ai tên Sơn không?"></textarea>
-      <button id="sendBtn">Gửi</button>
+      <textarea id="input" placeholder="e.g. Which product had the highest total revenue?"></textarea>
+      <button id="sendBtn">Send</button>
     </div>
   </div>
 
@@ -117,8 +117,8 @@ function esc(t) { const d=document.createElement('div'); d.textContent=t; return
 
 function fmtDate(iso) {
   const d = new Date(iso + 'Z');
-  return d.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'}) + ' ' +
-         d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  return d.toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit'}) + ' ' +
+         d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 }
 
 function addMessage(role, text='') {
@@ -193,7 +193,7 @@ async function loadSessionList() {
     item.innerHTML =
       `<div class="si-title">${esc(s.title || s.session_id.slice(0,8))}</div>` +
       `<div class="si-date">${fmtDate(s.created_at)}</div>` +
-      `<button class="si-delete" title="Xóa">✕</button>`;
+      `<button class="si-delete" title="Delete">✕</button>`;
     item.querySelector('.si-delete').onclick = async e => {
       e.stopPropagation();
       await fetch(`/api/session/${s.session_id}`, {method:'DELETE'});
@@ -220,10 +220,10 @@ async function switchSession(sid) {
   sessionId = sid;
   historyLoading = true; syncSend();
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
-  document.querySelector('#uploadStatus').textContent = 'Chưa có file';
+  document.querySelector('#uploadStatus').textContent = 'No file yet';
   document.querySelector('#file').value = '';
   messages.innerHTML = '';
-  addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8));
+  addMessage('sys', 'Thread · ' + sid.slice(0,8));
   markActive(sid);
   const status = busy.has(sid) ? addMessage('sys', 'Still answering… the reply will appear when it is done') : null;
   try { await loadHistory(sid, token, status); }
@@ -241,7 +241,7 @@ async function loadHistory(sid, token, replace, reload = false) {
   } catch (_) { return; }
   if (token !== switchToken || sessionId !== sid) return;
   if (reload && busy.has(sid)) return;
-  if (reload) { messages.innerHTML = ''; addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8)); }
+  if (reload) { messages.innerHTML = ''; addMessage('sys', 'Thread · ' + sid.slice(0,8)); }
   history.forEach(m => {
     const el = addMessage(m.role);
     if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
@@ -257,7 +257,7 @@ async function newSession() {
   sessionId = j.session_id;
   syncSend();  // brand-new thread cannot be busy
   document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
-  document.querySelector('#uploadStatus').textContent = 'Chưa có file';
+  document.querySelector('#uploadStatus').textContent = 'No file yet';
   document.querySelector('#file').value = '';
   messages.innerHTML = '';
   await loadSessionList();
@@ -268,16 +268,16 @@ document.querySelector('#new-chat-btn').onclick = newSession;
 // ── Upload ───────────────────────────────────────────────────────
 async function doUpload() {
   const f=document.querySelector('#file').files[0]; if(!f) return;
-  document.querySelector('#uploadStatus').textContent='Đang upload…';
+  document.querySelector('#uploadStatus').textContent='Uploading…';
   const fd=new FormData(); fd.append('file',f);
   const r=await fetch(`/api/upload/${sessionId}`,{method:'POST',body:fd});
   const j=await r.json();
   if(r.ok) {
     document.querySelector('#uploadStatus').textContent=`${j.filename} (${Math.round(j.size/1024)} KB)`;
-    addMessage('sys', `File đã upload: ${j.filename} (${Math.round(j.size/1024)} KB)`);
+    addMessage('sys', `Uploaded: ${j.filename} (${Math.round(j.size/1024)} KB)`);
   } else {
-    document.querySelector('#uploadStatus').textContent=j.detail||'Upload lỗi';
-    addMessage('sys', `Upload lỗi: ${j.detail||'unknown'}`);
+    document.querySelector('#uploadStatus').textContent=j.detail||'Upload failed';
+    addMessage('sys', `Upload failed: ${j.detail||'unknown'}`);
   }
 }
 // auto-upload on file select; keep button for manual re-upload
@@ -309,7 +309,7 @@ sendBtn.onclick = async () => {
 
   try {
     const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId,message:text})});
-    if(!r.ok){if(!live()) return; const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
+    if(!r.ok){if(!live()) return; const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Error ${r.status}: ${j.detail||r.statusText}`; return;}
     loadSessionList();  // the thread has a title now, so it can be reopened while it streams
     const reader=r.body.getReader(); const decoder=new TextDecoder(); let buffer='';
     while(true){
