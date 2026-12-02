@@ -192,6 +192,21 @@ function addTrace(title, payload) {
   d.append(s,b); messages.appendChild(d); messages.scrollTop=messages.scrollHeight; return b;
 }
 
+// One collapsed step block (summary, input, result), shared by the live stream and reloaded history.
+function addStepBlock(name) {
+  const d=document.createElement('details'); d.className='trace';
+  const s=document.createElement('summary'); s.textContent=`⚙ ${name||'tool'}`;
+  const inputSec=document.createElement('div'); inputSec.className='trace-body';
+  const resultSec=document.createElement('div'); resultSec.className='trace-body'; resultSec.style.display='none';
+  d.append(s,inputSec,resultSec); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;
+  return {details:d,summary:s,inputSec,resultSec};
+}
+function showStepResult(entry, name, status, content) {
+  entry.summary.textContent=`⚙ ${name||'tool'} (${status==='error'?'error':'done'})`;
+  entry.resultSec.style.display='';
+  entry.resultSec.textContent=`--- result ---\n${content}`;
+}
+
 function addThinking() {
   const d=document.createElement('details'); d.className='thinking';
   const s=document.createElement('summary'); s.textContent='Thinking…';
@@ -262,6 +277,11 @@ async function loadHistory(sid, token, replace, reload = false) {
   if (reload && busy.has(sid)) return;
   if (reload) { messages.innerHTML = ''; addMessage('sys', 'Thread · ' + sid.slice(0,8)); }
   history.forEach(m => {
+    (m.steps||[]).forEach(s => {  // saved agent steps, collapsed above the answer like the live ones
+      const entry = addStepBlock(s.name);
+      entry.inputSec.textContent = s.input;
+      showStepResult(entry, s.name, s.status, s.content);
+    });
     const el = addMessage(m.role);
     if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
   });
@@ -318,12 +338,7 @@ sendBtn.onclick = async () => {
 
   function getOrCreateToolTrace(id, name) {
     if(toolTraces.has(id)) return toolTraces.get(id);
-    const d=document.createElement('details'); d.className='trace';
-    const s=document.createElement('summary'); s.textContent=`⚙ ${name||'tool'}`;
-    const inputSec=document.createElement('div'); inputSec.className='trace-body';
-    const resultSec=document.createElement('div'); resultSec.className='trace-body'; resultSec.style.display='none';
-    d.append(s,inputSec,resultSec); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;
-    const entry={details:d,summary:s,inputSec,resultSec};
+    const entry=addStepBlock(name);
     toolTraces.set(id,entry); return entry;
   }
 
@@ -352,9 +367,7 @@ sendBtn.onclick = async () => {
         } else if(e.event==='tool_result'){
           const entry=toolTraces.get(e.id);
           if(entry){
-            entry.summary.textContent=`⚙ ${e.name||'tool'} (${e.status==='error'?'error':'done'})`;
-            entry.resultSec.style.display='';
-            entry.resultSec.textContent=`--- result ---\n${e.content}`;
+            showStepResult(entry,e.name,e.status,e.content);
           } else {
             addTrace(`⚙ ${e.name||'tool'} (done)`,e.content);
           }

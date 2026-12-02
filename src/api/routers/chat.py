@@ -63,10 +63,20 @@ async def session_messages(session_id: str, req: Request) -> list[dict]:
     agent = get_or_create_agent(req, session_id)
     state = await agent.get_messages(session_id)
     return [
-        {"role": "user" if m.type == "human" else "assistant", "text": text}
+        {"role": "user" if m.type == "human" else "assistant", "text": text, **_steps_field(m)}
         for m in state
         if m.type in {"human", "ai"} and (text := message_text(m.content).strip())
     ]
+
+
+def _steps_field(message) -> dict:
+    """The saved agent steps of an answer message, paths scrubbed like the live frames."""
+    steps = message.additional_kwargs.get("steps") if message.type == "ai" else None
+    if not steps:
+        return {}
+    return {"steps": [
+        {**s, **{k: scrub_paths(str(s.get(k) or "")) for k in ("input", "content")}} for s in steps
+    ]}
 
 
 @router.post("/api/chat/stream")

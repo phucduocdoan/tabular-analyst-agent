@@ -177,6 +177,7 @@ class TabularAgent(BaseAgent):
         loop = asyncio.get_event_loop()
         deadline = loop.time() + timeout
         events = self._graph.astream_events(inputs, config, version="v2")
+        steps: dict[str, dict[str, str]] = {}  # this turn's trace, saved with the answer message
         streamed: set[str] = set()  # nodes whose answer already went out token by token
         try:
             while True:
@@ -226,7 +227,15 @@ class TabularAgent(BaseAgent):
                                 streamed.add(source)
                                 yield {"event": "token", "text": block["text"], "source": source}
                 elif kind == "on_custom_event" and event.get("name") in {"step_start", "step_result"}:
-                    yield {"event": event["name"], **event["data"]}
+                    data = event["data"]
+                    step = steps.setdefault(
+                        data["id"], {"id": data["id"], "name": data["title"], "input": "", "content": "", "status": "running"}
+                    )
+                    if event["name"] == "step_start":
+                        step["input"] = data["content"]
+                    else:
+                        step.update(content=data["content"], status=data["status"])
+                    yield {"event": event["name"], **data}
                 elif kind == "on_tool_start":
                     yield {
                         "event": "tool_start",
@@ -249,7 +258,20 @@ class TabularAgent(BaseAgent):
         finally:
             await events.aclose()
 
+        await self._save_steps(config, list(steps.values()))
         yield {"event": "done"}
+
+    async def _save_steps(self, config: dict, steps: list[dict[str, str]]) -> None:
+        """Attach the turn's trace to its answer message, so a reopened thread can show it again."""
+        if not steps or self._checkpointer is None:
+            return
+        snapshot = await self._graph.aget_state(config)
+        messages = (snapshot.values or {}).get("messages") or []
+        if not messages or messages[-1].type != "ai":
+            return
+        last = messages[-1]
+        extra = {**last.additional_kwargs, "steps": steps}
+        await self._graph.aupdate_state(config, {"messages": [last.model_copy(update={"additional_kwargs": extra})]})
 
 
 def _output_message_text(output: Any) -> str:
