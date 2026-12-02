@@ -17,7 +17,7 @@ from agents.tabular_agent.prompt import (
     get_format_answer_system,
     get_repl_system,
 )
-from agents.tabular_agent.lang import is_vietnamese, pick
+from agents.tabular_agent.lang import pick
 from agents.tabular_agent.schemas import OrchestrationOutput, QueryPlanOutput, VerifyCoverageOutput
 from agents.tabular_agent.solve.grounding import (
     build_solve_context,
@@ -27,7 +27,7 @@ from agents.tabular_agent.solve.grounding import (
 )
 from agents.tabular_agent.solve.guards import guard_result
 from agents.tabular_agent.solve.profile import profile_file_core
-from agents.tabular_agent.utils import compact_messages, get_last_human_content
+from agents.tabular_agent.utils import compact_messages, get_last_human_content, message_text
 from agents.tabular_agent.state import TabularState
 from config import settings
 from tools.sandbox import execute_python_code
@@ -310,8 +310,11 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 step_id = f"step-{repl_steps + 1}"
                 title = f"Step {repl_steps + 1}: pandas code" + (" (fix after error)" if prev_failed else "")
                 await _emit_step("step_start", step_id, title, _clip(code, _TRACE_CODE_CHARS))
-                raw = await execute_python_code(session_id, code)
-                payload = json.loads(raw)
+                try:
+                    payload = json.loads(await execute_python_code(session_id, code))
+                except Exception as exc:
+                    await _emit_step("step_result", step_id, title, f"{type(exc).__name__}: {exc}", "error")
+                    raise
                 repl_steps += 1
                 if payload.get("has_result"):
                     last_payload = payload
@@ -321,7 +324,7 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
                 result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""
-                prev_failed = not payload.get("has_result") and bool(stderr_raw)
+                prev_failed = payload.get("exit_code", 0) != 0
                 await _emit_step(
                     "step_result", step_id, title,
                     _clip((stdout + result_line + err_line).strip() or "(no output)", _TRACE_OUTPUT_CHARS),
@@ -389,8 +392,7 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
         if state.get("last_error") or state.get("last_result") is None:
             return {}
 
-        user_text = get_last_human_content(state["messages"])
-        question = state.get("resolved_question") or user_text
+        question = state.get("resolved_question") or get_last_human_content(state["messages"])
         result = state.get("last_result")
         evidence = state.get("last_evidence") or ""
         sources = state.get("last_source_files") or []
@@ -398,8 +400,7 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
             f"Câu hỏi: {question}\n\n"
             f"Kết quả đã tính: {result!r}\n\n"
             f"Bằng chứng stdout:\n{evidence}\n\n"
-            f"Nguồn: {', '.join(sources) if sources else 'không rõ'}\n\n"
-            f"Ngôn ngữ trả lời: {'tiếng Việt' if is_vietnamese(user_text) else 'English'}"
+            f"Nguồn: {', '.join(sources) if sources else 'không rõ'}"
         )
 
         try:
@@ -407,30 +408,13 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
                 SystemMessage(content=get_format_answer_system(schema_mode)),
                 HumanMessage(content=prompt),
             ])
-            content = _message_content_text(response.content).strip()
+            content = message_text(response.content).strip()
         except Exception:
             content = ""
 
         return {"messages": [AIMessage(content=content or str(result))]}
 
     return format_answer_node
-
-
-def _message_content_text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for block in content:
-            if isinstance(block, dict):
-                if block.get("type") == "text" and block.get("text"):
-                    parts.append(str(block["text"]))
-                elif block.get("text"):
-                    parts.append(str(block["text"]))
-            elif isinstance(block, str):
-                parts.append(block)
-        return "".join(parts)
-    return str(content or "")
 
 
 def _session_id_from_state(state: TabularState) -> str:

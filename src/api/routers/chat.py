@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
 from agents.tabular_agent.lang import pick
-from agents.tabular_agent.node import _message_content_text
+from agents.tabular_agent.utils import message_text
 from api.deps import SAFE_SESSION_ID, get_or_create_agent
 from rag.retriever.factory import make_retrieve_fn
 from api.openai_adapter import build_openai_response, openai_stream
@@ -65,7 +65,7 @@ async def session_messages(session_id: str, req: Request) -> list[dict]:
     return [
         {"role": "user" if m.type == "human" else "assistant", "text": text}
         for m in state
-        if m.type in {"human", "ai"} and (text := _message_content_text(m.content).strip())
+        if m.type in {"human", "ai"} and (text := message_text(m.content).strip())
     ]
 
 

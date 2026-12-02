@@ -16,18 +16,24 @@ from agents.tabular_agent.node import (
     make_no_files_node,
     make_solve_node,
 )
+from agents.tabular_agent.utils import message_text
 from agents.tabular_agent.prompt import NO_FILES_ANSWER, NO_FILES_ANSWER_EN, get_format_answer_system
 from agents.tabular_agent.state import TabularState
 from schemas.retrieval import RetrievedTable
 
 
-def test_language_rule_is_diacritics_based():
-    assert is_vietnamese("Doanh thu cao nhất là bao nhiêu?")
-    assert is_vietnamese("đơn hàng")
-    assert not is_vietnamese("Which region had the highest total revenue?")
-    assert not is_vietnamese("")
-    assert pick("Có ai tên Sơn không?", "vi", "en") == "vi"
-    assert pick("Is there anyone named Son?", "vi", "en") == "en"
+@pytest.mark.parametrize("question,vi", [
+    ("What is revenue of the Hà Nội branch?", False),
+    ("Show rows where city = Đà Nẵng", False),
+    ("Average price of café items?", False),
+    ("doanh thu thang 3 bao nhieu", True),
+    ("What is the total number of units sold?", False),
+    ("Tổng doanh thu của khu vực East là bao nhiêu?", True),
+    ("", False),
+])
+def test_fixed_string_language_detector(question, vi):
+    assert is_vietnamese(question) is vi
+    assert pick(question, "vi", "en") == ("vi" if vi else "en")
 
 
 def test_no_files_answer_follows_question_language():
@@ -51,16 +57,15 @@ def test_format_answer_prompt_is_language_neutral_and_allows_pipe_tables():
     assert "không in đậm" in system
 
 
-@pytest.mark.parametrize("question,expected", [("Which product sold most?", "English"), ("Sản phẩm nào bán chạy?", "tiếng Việt")])
-def test_format_answer_node_tells_model_the_reply_language(question, expected):
+def test_format_answer_node_does_not_force_a_reply_language():
     model = MagicMock()
     model.ainvoke = AsyncMock(return_value=AIMessage(content="ok"))
     node = make_format_answer_node(model, "general")
     asyncio.run(node({
-        "messages": [HumanMessage(content=question)],
+        "messages": [HumanMessage(content="Sản phẩm nào bán chạy?")],
         "last_result": 1, "last_evidence": "", "last_source_files": [], "last_error": None,
     }))
-    assert f"Ngôn ngữ trả lời: {expected}" in model.ainvoke.await_args.args[0][1].content
+    assert "Ngôn ngữ trả lời" not in model.ainvoke.await_args.args[0][1].content
 
 
 def _ai_call(code: str, call_id: str) -> AIMessage:
@@ -74,14 +79,16 @@ def _payload(**kw) -> str:
     return json.dumps({**base, **kw})
 
 
-async def _collect_step_events(execute_side_effect, question="Total revenue?", tables=None):
+async def _run_solve(execute_side_effect, model_calls=None, question="Total revenue?"):
+    """Run solve_node alone; returns (custom events as (name, data), graph output, raised exception)."""
     bound = MagicMock()
-    bound.ainvoke = AsyncMock(side_effect=[_ai_call("result = x", "c1"), _ai_call("result = 10", "c2")])
+    bound.ainvoke = AsyncMock(side_effect=model_calls or [_ai_call("result = x", "c1"), _ai_call("result = 10", "c2")])
     model = MagicMock()
     model.bind_tools = MagicMock(return_value=bound)
     profile = json.dumps({"exit_code": 0, "stdout": json.dumps({"sheets": [{"format": "csv", "columns": []}]}), "stderr": ""})
-    tables = tables or [RetrievedTable(doc_id="sales", csv_path="data/sales.csv", score=1.0, report_type="")]
+    tables = [RetrievedTable(doc_id="sales", csv_path="data/sales.csv", score=1.0, report_type="")]
 
+    events, output, error = [], None, None
     with patch("agents.tabular_agent.node.profile_file_core", new=AsyncMock(return_value=profile)), \
          patch("agents.tabular_agent.node.execute_python_code", new=AsyncMock(side_effect=execute_side_effect)):
         graph = StateGraph(TabularState)
@@ -90,11 +97,19 @@ async def _collect_step_events(execute_side_effect, question="Total revenue?", t
         graph.add_edge("solve", END)
         app = graph.compile()
         inputs = {"messages": [HumanMessage(content=question)], "session_id": "s1", "retrieved_files": tables}
-        return [
-            (e["name"], e["data"])
-            async for e in app.astream_events(inputs, version="v2")
-            if e["event"] == "on_custom_event"
-        ]
+        try:
+            async for e in app.astream_events(inputs, version="v2"):
+                if e["event"] == "on_custom_event":
+                    events.append((e["name"], e["data"]))
+                elif e["event"] == "on_chain_end" and (e.get("metadata") or {}).get("langgraph_node") == "solve":
+                    output = e["data"].get("output")
+        except Exception as exc:  # noqa: BLE001
+            error = exc
+    return events, output, error
+
+
+async def _collect_step_events(execute_side_effect, model_calls=None):
+    return (await _run_solve(execute_side_effect, model_calls))[0]
 
 
 def test_solve_emits_file_and_failing_then_fixed_steps():
@@ -130,3 +145,44 @@ def test_solve_truncates_long_code_and_output():
     result = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
     assert len(result["content"]) < 3200
     assert "truncated" in result["content"]
+
+
+def test_solve_truncates_long_code():
+    code = "# " + "y" * 20_000 + "\nresult = 1"
+    events = asyncio.run(_collect_step_events([_payload(has_result=True, result=1)], [_ai_call(code, "c1")]))
+    start = next(d for n, d in events if n == "step_start" and d["id"] == "step-1")
+    assert len(start["content"]) < 4200
+    assert "truncated" in start["content"]
+
+
+def test_warning_only_stderr_is_not_an_error_step():
+    events = asyncio.run(_collect_step_events(
+        [_payload(stderr="FutureWarning: something", stdout="10\n", has_result=True, result=10)],
+        [_ai_call("result = 10", "c1")],
+    ))
+    result = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
+    assert result["status"] == "ok"
+    assert "FutureWarning" in result["content"]
+
+
+def test_raising_step_code_still_emits_an_error_result():
+    events, _, error = asyncio.run(_run_solve([RuntimeError("sandbox died")], [_ai_call("result = 1", "c1")]))
+    assert isinstance(error, RuntimeError)
+    result = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
+    assert result["status"] == "error"
+    assert "sandbox died" in result["content"]
+
+
+def test_solve_error_answer_is_in_node_output_for_streaming():
+    _, output, _ = asyncio.run(_run_solve(
+        [_payload(exit_code=1, stderr="boom")] * 10,
+        [_ai_call("result = x", f"c{i}") for i in range(10)],
+        question="Total revenue?",
+    ))
+    assert output["messages"][0].content.startswith("I tried to analyze")
+
+
+def test_message_text_handles_string_and_block_content():
+    assert message_text("hi") == "hi"
+    assert message_text([{"type": "text", "text": "a"}, {"type": "tool_use", "id": "x"}, {"type": "text", "text": "b"}]) == "ab"
+    assert message_text(None) == ""

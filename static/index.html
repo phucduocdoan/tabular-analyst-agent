@@ -128,21 +128,23 @@ function addMessage(role, text='') {
 }
 
 // Plain text, except GitHub-style pipe tables, which become a real <table> (DOM nodes + textContent only).
-const PIPE_SEP = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
-const isPipeRow = l => l.trim().startsWith('|') && l.trim().length > 1;
-const pipeCells = l => l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c => c.trim());
+const pipeCells = l => l.trim().replace(/^\|/,'').replace(/(^|[^\\])\|$/,'$1').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g,'|').trim());
+const isPipeRow = l => l.includes('|') && l.trim().length > 1;
+const isPipeSep = (l, n) => { const c=pipeCells(l); return l.includes('|') && c.length===n && c.every(x => /^:?-+:?$/.test(x)); };
 
 function buildTable(headerLine, bodyLines) {
   const table=document.createElement('table');
   const head=table.createTHead().insertRow();
+  const n=pipeCells(headerLine).length;
   pipeCells(headerLine).forEach(c => { const th=document.createElement('th'); th.textContent=c; head.appendChild(th); });
   const body=table.createTBody();
   bodyLines.forEach(l => {
     const tr=body.insertRow();
-    pipeCells(l).forEach(c => {
-      const td=tr.insertCell(); td.textContent=c;
+    const cells=pipeCells(l);
+    for(let k=0;k<n;k++){
+      const c=cells[k]||''; const td=tr.insertCell(); td.textContent=c;
       if(/^[-+]?[\d.,]+\s*%?$/.test(c)) td.className='num';
-    });
+    }
   });
   return table;
 }
@@ -152,7 +154,7 @@ function renderAnswer(el, text) {
   const lines=text.split('\n'); let buf=[];
   const flush=()=>{ const t=buf.join('\n').trim(); if(t) el.append(document.createTextNode(t)); buf=[]; };
   for(let i=0;i<lines.length;i++){
-    if(isPipeRow(lines[i]) && i+1<lines.length && PIPE_SEP.test(lines[i+1].trim())){
+    if(isPipeRow(lines[i]) && i+1<lines.length && isPipeSep(lines[i+1], pipeCells(lines[i]).length)){
       flush();
       let j=i+2; while(j<lines.length && isPipeRow(lines[j])) j++;
       el.append(buildTable(lines[i], lines.slice(i+2,j)));
@@ -208,7 +210,9 @@ function markActive(sid) {
 }
 
 async function switchSession(sid) {
+  if (sid === sessionId) return;
   sessionId = sid;
+  sendBtn.disabled = false;
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -227,6 +231,7 @@ async function newSession() {
   const r = await fetch('/api/session', {method:'POST'});
   const j = await r.json();
   sessionId = j.session_id;
+  sendBtn.disabled = false;
   document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -259,6 +264,7 @@ document.querySelector('#uploadBtn').onclick = doUpload;
 sendBtn.onclick = async () => {
   const text=input.value.trim(); if(!text||!sessionId) return;
   addMessage('user',text); input.value=''; sendBtn.disabled=true;
+  const thread=sessionId, live=()=>sessionId===thread;  // after a thread switch keep draining, never draw
   let answer=null;  // created on first token so trace blocks appear above the answer
   const getAnswer=()=>answer||(answer=addMessage('assistant',''));
 
@@ -278,13 +284,14 @@ sendBtn.onclick = async () => {
 
   try {
     const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId,message:text})});
-    if(!r.ok){const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
+    if(!r.ok){if(!live()) return; const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
     const reader=r.body.getReader(); const decoder=new TextDecoder(); let buffer='';
     while(true){
       const {value,done}=await reader.read(); if(done) break;
       buffer+=decoder.decode(value,{stream:true});
       const frames=buffer.split('\n\n'); buffer=frames.pop();
       for(const frame of frames){
+        if(!live()) continue;
         const line=frame.split('\n').find(x=>x.startsWith('data: ')); if(!line) continue;
         const e=JSON.parse(line.slice(6));
         if(e.event==='token'){
@@ -308,15 +315,15 @@ sendBtn.onclick = async () => {
         } else if(e.event==='update'){
           addTrace(e.ns?.length?'Subagent / update':'Agent activity',e.data);
         } else if(e.event==='error'){
-          addTrace('Error',e.message);
+          addTrace('Error',[e.reason,e.detail||e.message].filter(Boolean).join(': ')||'Unknown error');
         }
       }
       messages.scrollTop=messages.scrollHeight;
     }
-    if(answer) renderAnswer(answer, answer.textContent);
+    if(answer && live()) renderAnswer(answer, answer.textContent);
     // refresh sidebar so new thread title appears
     loadSessionList();
-  } finally { sendBtn.disabled=false; }
+  } finally { if(live()) sendBtn.disabled=false; }
 };
 
 input.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendBtn.click();}});

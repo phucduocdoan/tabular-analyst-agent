@@ -42,3 +42,20 @@ def _select_recent_turns(messages: list[BaseMessage], max_turns: int) -> list[Ba
         turns.append(current)
 
     return [msg for turn in turns[-max_turns:] for msg in turn]
+
+
+def message_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict):
+                if block.get("type") == "text" and block.get("text"):
+                    parts.append(str(block["text"]))
+                elif block.get("text"):
+                    parts.append(str(block["text"]))
+            elif isinstance(block, str):
+                parts.append(block)
+        return "".join(parts)
+    return str(content or "")

@@ -201,7 +201,7 @@ class TabularAgent(BaseAgent):
                         yield {"event": "node_start", "node": source}
                 elif kind == "on_chain_end":
                     output = event["data"].get("output")
-                    if source in {"direct_answer", "no_files"}:
+                    if source in {"direct_answer", "no_files", "solve"}:
                         text = _output_message_text(output)
                         if text:
                             yield {"event": "token", "text": text, "source": source}
@@ -209,8 +209,8 @@ class TabularAgent(BaseAgent):
                         if isinstance(output, dict) and output.get("debug"):
                             yield {"event": "debug", "node": source, "debug": output["debug"]}
                 elif kind == "on_chat_model_stream":
-                    if source in {"orchestrate", "plan_query", "verify_coverage"}:
-                        continue
+                    if source in {"orchestrate", "plan_query", "verify_coverage", "solve"}:
+                        continue  # solve's text beside its tool calls is not the answer
                     chunk = event["data"]["chunk"]
                     content = chunk.content
                     if isinstance(content, str) and content:
