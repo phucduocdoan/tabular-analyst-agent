@@ -101,6 +101,7 @@
   </div>
 
 </div>
+<script src="/static/format.js"></script>
 <script>
 let sessionId = null;
 const messages = document.querySelector('#messages');
@@ -135,16 +136,17 @@ const isPipeSep = (l, n) => { const c=pipeCells(l); return l.includes('|') && c.
 function buildTable(headerLine, bodyLines) {
   const table=document.createElement('table');
   const head=table.createTHead().insertRow();
-  const n=pipeCells(headerLine).length;
-  pipeCells(headerLine).forEach(c => { const th=document.createElement('th'); th.textContent=c; head.appendChild(th); });
+  const heads=pipeCells(headerLine), n=heads.length;
+  heads.forEach(c => { const th=document.createElement('th'); th.textContent=c; head.appendChild(th); });
+  const rows=bodyLines.map(l => { const cells=pipeCells(l); return Array.from({length:n}, (_, k) => cells[k]); });
+  const cols=heads.map((h, k) => fmtColumn(h, rows.map(r => r[k] ?? '')));  // thousands separators, like the prose
   const body=table.createTBody();
-  bodyLines.forEach(l => {
+  rows.forEach((_, i) => {
     const tr=body.insertRow();
-    const cells=pipeCells(l);
-    for(let k=0;k<n;k++){
-      const c=cells[k]; const td=tr.insertCell(); td.textContent=c;
+    cols.forEach(col => {
+      const c=col[i]; const td=tr.insertCell(); td.textContent=c;
       if(/^[-+]?(\d[\d.,]*|[.,]\d[\d.,]*)\s*%?$/.test(c)) td.className='num';
-    }
+    });
   });
   return table;
 }
