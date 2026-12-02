@@ -156,7 +156,8 @@ function renderAnswer(el, text) {
   for(let i=0;i<lines.length;i++){
     if(isPipeRow(lines[i]) && i+1<lines.length && isPipeSep(lines[i+1], pipeCells(lines[i]).length)){
       flush();
-      let j=i+2; while(j<lines.length && isPipeRow(lines[j])) j++;
+      const n=pipeCells(lines[i]).length;
+      let j=i+2; while(j<lines.length && isPipeRow(lines[j]) && pipeCells(lines[j]).length===n) j++;
       el.append(buildTable(lines[i], lines.slice(i+2,j)));
       i=j-1;
     } else buf.push(lines[i]);
@@ -209,12 +210,13 @@ function markActive(sid) {
     el.classList.toggle('active', el.dataset.id === sid));
 }
 
-let switchToken = 0;
+let switchToken = 0;      // bumped on every thread change; streams and history loads compare against it
+const busy = new Set();   // thread ids with an answer still streaming
 async function switchSession(sid) {
   if (sid === sessionId) return;
   const token = ++switchToken;
   sessionId = sid;
-  sendBtn.disabled = false;
+  sendBtn.disabled = busy.has(sid);
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -240,7 +242,7 @@ async function newSession() {
   const r = await fetch('/api/session', {method:'POST'});
   const j = await r.json();
   sessionId = j.session_id;
-  sendBtn.disabled = false;
+  sendBtn.disabled = false;  // brand-new thread cannot be busy
   document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
   document.querySelector('#file').value = '';
@@ -272,8 +274,9 @@ document.querySelector('#uploadBtn').onclick = doUpload;
 // ── Chat ─────────────────────────────────────────────────────────
 sendBtn.onclick = async () => {
   const text=input.value.trim(); if(!text||!sessionId) return;
-  addMessage('user',text); input.value=''; sendBtn.disabled=true;
-  const thread=sessionId, live=()=>sessionId===thread;  // after a thread switch keep draining, never draw
+  if(busy.has(sessionId)) return;
+  const thread=sessionId, myGen=switchToken, live=()=>switchToken===myGen;  // after any switch keep draining, never draw again
+  busy.add(thread); addMessage('user',text); input.value=''; sendBtn.disabled=true;
   let answer=null;  // created on first token so trace blocks appear above the answer
   const getAnswer=()=>answer||(answer=addMessage('assistant',''));
 
@@ -294,6 +297,7 @@ sendBtn.onclick = async () => {
   try {
     const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId,message:text})});
     if(!r.ok){if(!live()) return; const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
+    loadSessionList();  // the thread has a title now, so it can be reopened while it streams
     const reader=r.body.getReader(); const decoder=new TextDecoder(); let buffer='';
     while(true){
       const {value,done}=await reader.read(); if(done) break;
@@ -332,7 +336,7 @@ sendBtn.onclick = async () => {
     if(answer && live()) renderAnswer(answer, answer.textContent);
     // refresh sidebar so new thread title appears
     loadSessionList();
-  } finally { if(live()) sendBtn.disabled=false; }
+  } finally { busy.delete(thread); sendBtn.disabled=busy.has(sessionId); }
 };
 
 input.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendBtn.click();}});

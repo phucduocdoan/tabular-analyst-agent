@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock, patch
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 
 def test_stream_forwards_custom_step_events_only():
@@ -59,3 +62,53 @@ def test_stream_solve_success_emits_no_text():
 
 async def _collect(agent):
     return [e async for e in agent.stream("hi", thread_id="t")]
+
+
+def _ai_call(code: str, i: int):
+    from langchain_core.messages import AIMessage
+
+    msg = AIMessage(content="")
+    msg.tool_calls = [{"name": "run_code", "args": {"code": code}, "id": f"c{i}", "type": "tool_call"}]
+    return msg
+
+
+@pytest.mark.parametrize("success,tokens", [(False, 1), (True, 0)])
+def test_real_graph_stream_has_no_duplicate_solve_tokens(success, tokens):
+    """Compiled solve graph (sandbox + profiler mocked): inner chains must not repeat the answer."""
+    from langgraph.graph import END, START, StateGraph
+
+    from agents.tabular_agent.agent import TabularAgent
+    from agents.tabular_agent.node import make_solve_node
+    from agents.tabular_agent.state import TabularState
+    from schemas.retrieval import RetrievedTable
+
+    bound = MagicMock()
+    bound.ainvoke = AsyncMock(side_effect=[_ai_call("result = 1", i) for i in range(20)])
+    model = MagicMock()
+    model.bind_tools = MagicMock(return_value=bound)
+    profile = json.dumps({"exit_code": 0, "stdout": json.dumps({"sheets": [{"format": "csv", "columns": []}]}), "stderr": ""})
+    payload = (
+        {"exit_code": 0, "stdout": "1", "stderr": "", "has_result": True, "result": 1} if success
+        else {"exit_code": 1, "stdout": "", "stderr": "boom", "has_result": False, "result": None}
+    )
+
+    async def run():
+        with patch("agents.tabular_agent.node.profile_file_core", new=AsyncMock(return_value=profile)), \
+             patch("agents.tabular_agent.node.execute_python_code", new=AsyncMock(return_value=json.dumps(payload))), \
+             patch("agents.tabular_agent.agent.get_chat_model", return_value=MagicMock()):
+            graph = StateGraph(TabularState)
+            graph.add_node("solve", make_solve_node(model, {}, "general"))
+            graph.add_edge(START, "solve")
+            graph.add_edge("solve", END)
+            app = graph.compile()
+            agent = TabularAgent(session_id="test_real_graph_stream")
+            orig = app.astream_events
+            tables = [RetrievedTable(doc_id="s", csv_path="data/s.csv", score=1.0, report_type="")]
+            agent._graph = MagicMock()
+            agent._graph.astream_events = lambda inputs, config, **kw: orig(
+                {**inputs, "retrieved_files": tables}, {**config, "configurable": {}}, **kw
+            )
+            return [e async for e in agent.stream("Total revenue?", thread_id="t")]
+
+    out = asyncio.run(run())
+    assert len([e for e in out if e["event"] == "token"]) == tokens

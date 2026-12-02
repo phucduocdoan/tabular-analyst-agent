@@ -29,6 +29,8 @@ from schemas.retrieval import RetrievedTable
     ("doanh thu thang 3 bao nhieu", True),
     ("What is the total number of units sold?", False),
     ("Tổng doanh thu của khu vực East là bao nhiêu?", True),
+    ("So ban hay bang", False),
+    ("tong doanh thu theo san pham", True),
     ("", False),
 ])
 def test_fixed_string_language_detector(question, vi):

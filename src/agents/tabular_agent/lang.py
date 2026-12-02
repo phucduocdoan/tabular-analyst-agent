@@ -10,10 +10,11 @@ import re
 _VI_CHARS = frozenset(
     "ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ"
 )
-# Common Vietnamese words written without diacritics (none is an English word).
+# Common Vietnamese words written without diacritics. Words that are also English
+# (so, ban, hay, bang, ...) are left out on purpose.
 _VI_PLAIN = frozenset(
-    "bao nhieu doanh thu thang nam cua khong nao cao nhat thap nhat tong trung binh "
-    "cho toi hay ban la gi co bang san pham khach hang so luong".split()
+    "bao nhieu doanh thu thang cua khong nao nhat thap tong trung binh theo cho toi "
+    "gi san pham khach hang luong".split()
 )
 
 
