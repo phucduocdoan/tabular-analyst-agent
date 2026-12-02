@@ -248,12 +248,11 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
         tables = state.get("retrieved_files") or []
         user_text = get_last_human_content(state["messages"])
 
-        names = ", ".join(Path(t.csv_path).name for t in tables)
-        await _emit_step("step_start", "file", f"Selected file{'s' if len(tables) > 1 else ''}: {names}")
-        await _emit_step(
-            "step_result", "file", f"Selected file{'s' if len(tables) > 1 else ''}: {names}",
-            "\n".join(t.csv_path for t in tables),
-        )
+        if tables:
+            names = ", ".join(Path(t.csv_path).name for t in tables)
+            title = f"Selected file{'s' if len(tables) > 1 else ''}: {names}"
+            await _emit_step("step_start", "file", title)
+            await _emit_step("step_result", "file", title, "\n".join(t.csv_path for t in tables))
 
         # 1. Profile + ground
         profiled: list[tuple[str, dict | None]] = []

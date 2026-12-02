@@ -79,14 +79,15 @@ def _payload(**kw) -> str:
     return json.dumps({**base, **kw})
 
 
-async def _run_solve(execute_side_effect, model_calls=None, question="Total revenue?"):
+async def _run_solve(execute_side_effect, model_calls=None, question="Total revenue?", tables=None):
     """Run solve_node alone; returns (custom events as (name, data), graph output, raised exception)."""
     bound = MagicMock()
     bound.ainvoke = AsyncMock(side_effect=model_calls or [_ai_call("result = x", "c1"), _ai_call("result = 10", "c2")])
     model = MagicMock()
     model.bind_tools = MagicMock(return_value=bound)
     profile = json.dumps({"exit_code": 0, "stdout": json.dumps({"sheets": [{"format": "csv", "columns": []}]}), "stderr": ""})
-    tables = [RetrievedTable(doc_id="sales", csv_path="data/sales.csv", score=1.0, report_type="")]
+    if tables is None:
+        tables = [RetrievedTable(doc_id="sales", csv_path="data/sales.csv", score=1.0, report_type="")]
 
     events, output, error = [], None, None
     with patch("agents.tabular_agent.node.profile_file_core", new=AsyncMock(return_value=profile)), \
@@ -186,3 +187,8 @@ def test_message_text_handles_string_and_block_content():
     assert message_text("hi") == "hi"
     assert message_text([{"type": "text", "text": "a"}, {"type": "tool_use", "id": "x"}, {"type": "text", "text": "b"}]) == "ab"
     assert message_text(None) == ""
+
+
+def test_no_file_step_without_tables():
+    events, _, _ = asyncio.run(_run_solve([], [], tables=[]))
+    assert not any(d.get("id") == "file" for _, d in events)

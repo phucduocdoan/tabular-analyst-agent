@@ -143,7 +143,7 @@ function buildTable(headerLine, bodyLines) {
     const cells=pipeCells(l);
     for(let k=0;k<n;k++){
       const c=cells[k]||''; const td=tr.insertCell(); td.textContent=c;
-      if(/^[-+]?[\d.,]+\s*%?$/.test(c)) td.className='num';
+      if(/^[-+]?(\d[\d.,]*|[.,]\d[\d.,]*)\s*%?$/.test(c)) td.className='num';
     }
   });
   return table;
@@ -209,8 +209,10 @@ function markActive(sid) {
     el.classList.toggle('active', el.dataset.id === sid));
 }
 
+let switchToken = 0;
 async function switchSession(sid) {
   if (sid === sessionId) return;
+  const token = ++switchToken;
   sessionId = sid;
   sendBtn.disabled = false;
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
@@ -219,15 +221,22 @@ async function switchSession(sid) {
   messages.innerHTML = '';
   addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8));
   markActive(sid);
-  const r = await fetch(`/api/session/${sid}/messages`);
-  if (!r.ok || sessionId !== sid) return;
-  (await r.json()).forEach(m => {
+  let history;
+  try {
+    const r = await fetch(`/api/session/${sid}/messages`);
+    if (!r.ok) return;
+    history = await r.json();
+  } catch (_) { return; }
+  // a newer switch, or a message sent while loading, wins over this history
+  if (token !== switchToken || sessionId !== sid || messages.querySelector('.msg.user')) return;
+  history.forEach(m => {
     const el = addMessage(m.role);
     if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
   });
 }
 
 async function newSession() {
+  switchToken++;
   const r = await fetch('/api/session', {method:'POST'});
   const j = await r.json();
   sessionId = j.session_id;
