@@ -1,404 +1,45 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Agents Data Chat</title>
-  <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:Inter,system-ui,sans-serif;background:#f0f2f5;color:#17202a;height:100vh;overflow:hidden}
-
-    /* ── Shell layout ── */
-    #app-shell{display:flex;height:100vh;overflow:hidden}
-
-    /* ── Sidebar ── */
-    #sidebar{width:220px;min-width:220px;background:#1e293b;color:#cbd5e1;display:flex;flex-direction:column;transition:width .2s,min-width .2s;overflow:hidden;flex-shrink:0}
-    #sidebar.collapsed{width:36px;min-width:36px}
-    #sidebar-header{display:flex;align-items:center;justify-content:space-between;padding:12px 10px;border-bottom:1px solid #334155;flex-shrink:0}
-    #sidebar.collapsed #sidebar-header{justify-content:center}
-    .sidebar-label{font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#94a3b8}
-    #toggle-sidebar{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:1.1rem;padding:2px 5px;border-radius:4px;transition:transform .2s;line-height:1;flex-shrink:0}
-    #toggle-sidebar:hover{color:#cbd5e1;background:#334155}
-    #sidebar.collapsed #toggle-sidebar{transform:rotate(180deg)}
-    #sidebar.collapsed .sidebar-label,
-    #sidebar.collapsed #new-chat-btn,
-    #sidebar.collapsed #session-list{display:none}
-
-    #new-chat-btn{margin:8px;padding:7px 10px;background:#1d4ed8;color:white;border:none;border-radius:6px;font-size:.78rem;cursor:pointer;text-align:left;flex-shrink:0}
-    #new-chat-btn:hover{background:#2563eb}
-
-    #session-list{flex:1;overflow-y:auto}
-    .session-item{position:relative;padding:8px 28px 8px 12px;font-size:.75rem;border-bottom:1px solid #273447;cursor:pointer;color:#cbd5e1;line-height:1.4}
-    .session-item:hover{background:#273447}
-    .session-item.active{background:#1d4ed8;color:#fff}
-    .si-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .si-date{font-size:.65rem;color:#64748b;margin-top:2px}
-    .session-item.active .si-date{color:#93c5fd}
-    .si-delete{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#94a3b8;cursor:pointer;opacity:0;font-size:.75rem;padding:2px 5px;border-radius:3px;line-height:1}
-    .session-item:hover .si-delete{opacity:1}
-    .si-delete:hover{color:#ef4444;background:#0f172a}
-
-    /* ── Main panel ── */
-    #main-panel{flex:1;min-width:0;display:flex;flex-direction:column;padding:20px;gap:12px;overflow:hidden}
-    .top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-shrink:0}
-    .card{background:white;border:1px solid #dde3ea;border-radius:14px;box-shadow:0 4px 18px #1b2a3a0c}
-    .upload{padding:14px;display:flex;gap:10px;align-items:center;flex-shrink:0}
-    .upload-status{font-size:13px;color:#52606d}
-    #messages{flex:1;overflow-y:auto;padding:18px;min-height:0}
-    .msg{margin:10px 0;padding:12px 14px;border-radius:12px;white-space:pre-wrap;line-height:1.5;font-size:.9rem}
-    .user{background:#e8f0fe;margin-left:22%}
-    .assistant{background:#f7f8fa;margin-right:12%}
-    .sys{background:#fff8e1;margin-right:22%;font-size:13px;color:#7a6000;border:1px solid #ffe082}
-    .msg table{border-collapse:collapse;margin:8px 0;white-space:normal;font-size:.85rem;background:white}
-    .msg th,.msg td{border:1px solid #dde3ea;padding:6px 12px;text-align:left}
-    .msg th{background:#eef2f7;font-weight:650}
-    .msg td.num{text-align:right;font-variant-numeric:tabular-nums}
-    details.trace{margin:8px 0;border:1px solid #e1e6eb;border-radius:10px;background:#fbfcfd}
-    details.trace summary{cursor:pointer;padding:9px 12px;font-size:13px}
-    details.thinking{margin:8px 0;border:1px solid #d6e4ff;border-radius:10px;background:#f0f5ff}
-    details.thinking summary{cursor:pointer;padding:9px 12px;font-size:13px;color:#3451b2}
-    .trace-body{padding:0 12px 10px;font:12px ui-monospace,monospace;white-space:pre-wrap;max-height:320px;overflow:auto;color:#445}
-    .trace-body:empty{display:none}
-    .composer{display:flex;gap:10px;padding:14px;flex-shrink:0}
-    textarea{flex:1;resize:vertical;min-height:54px;border:1px solid #ccd5df;border-radius:10px;padding:11px;font:inherit}
-    button{border:0;border-radius:9px;padding:10px 16px;background:#1f6feb;color:white;font-weight:650;cursor:pointer}
-    button:disabled{opacity:.55;cursor:not-allowed}
-    .pill{font-size:12px;border:1px solid #d8dee6;padding:4px 8px;border-radius:999px;background:white;color:#17202a}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabular Analyst</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<div id="app-shell">
-
-  <!-- Sidebar -->
-  <aside id="sidebar">
-    <div id="sidebar-header">
-      <span class="sidebar-label">Threads</span>
-      <button id="toggle-sidebar" title="Collapse">‹</button>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand">
+      <span class="mark" id="mark"></span><span class="grow">Tabular Analyst</span>
+      <button class="iconbtn" id="closeSide" aria-label="Hide sidebar" title="Hide sidebar"></button>
     </div>
-    <button id="new-chat-btn">+ New thread</button>
-    <div id="session-list"></div>
+    <button class="newchat" id="newChat"></button>
+    <label class="search" id="searchBox"><span id="searchIc"></span><input id="search" type="search" placeholder="Search threads" aria-label="Search threads" autocomplete="off"><span class="count" id="searchCount"></span></label>
+    <div class="tlist" id="tlist"></div>
+    <div class="sfoot" id="sfoot">CSV / XLSX</div>
   </aside>
-
-  <!-- Main panel -->
-  <div id="main-panel">
-    <div class="top">
-      <div>
-        <h2 style="margin-bottom:4px">Agents Data Chat</h2>
-        <div id="subtitle" style="color:#667;font-size:14px">CSV/XLSX</div>
-      </div>
-      <span class="pill" id="sessionLabel">starting…</span>
-    </div>
-    <div class="card upload">
-      <input id="file" type="file" accept=".csv,.xls,.xlsx" />
-      <button id="uploadBtn">Upload</button>
-      <span class="upload-status" id="uploadStatus">No file yet</span>
-    </div>
-    <div class="card" id="messages"></div>
-    <div class="card composer">
-      <textarea id="input" placeholder="e.g. Which product had the highest total revenue?"></textarea>
-      <button id="sendBtn">Send</button>
-    </div>
-  </div>
-
+  <main class="main" id="main">
+    <header class="top">
+      <button class="iconbtn" id="openSide" aria-label="Show sidebar" title="Show sidebar" hidden></button>
+      <div class="ttl" id="ttl">New chat</div>
+      <div class="pills" id="pills"></div>
+    </header>
+    <div class="scroll" id="scroll"><div class="col" id="view"></div></div>
+    <div class="dock"><div class="comp">
+      <div class="box" id="box"><div class="crow">
+        <button class="circ ghost" id="attach" aria-label="Attach file" title="Attach a CSV or Excel file"></button>
+        <textarea id="input" rows="1" placeholder="Ask about your data" aria-label="Ask about your data"></textarea>
+        <button class="stopb" id="stop" hidden></button>
+        <button class="circ send" id="send" aria-label="Send" disabled></button>
+      </div></div>
+      <div class="disc">Answers are computed from your file with pandas. Check the numbers against the steps.</div>
+    </div></div>
+  </main>
+  <aside class="panel" id="panel" hidden></aside>
 </div>
+<input type="file" id="file" accept=".csv,.xls,.xlsx" hidden multiple>
 <script src="/static/format.js"></script>
-<script>
-let sessionId = null;
-const messages = document.querySelector('#messages');
-const input    = document.querySelector('#input');
-const sendBtn  = document.querySelector('#sendBtn');
-const sessionList = document.querySelector('#session-list');
-
-// ── Sidebar toggle ───────────────────────────────────────────────
-document.querySelector('#toggle-sidebar').onclick = () =>
-  document.querySelector('#sidebar').classList.toggle('collapsed');
-
-// ── Helpers ──────────────────────────────────────────────────────
-function esc(t) { const d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
-
-function fmtDate(iso) {
-  const d = new Date(iso + 'Z');
-  return d.toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit'}) + ' ' +
-         d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-}
-
-function addMessage(role, text='') {
-  const el = document.createElement('div');
-  el.className = `msg ${role}`; el.textContent = text;
-  messages.appendChild(el); messages.scrollTop = messages.scrollHeight; return el;
-}
-
-// Plain text, except GitHub-style pipe tables, which become a real <table> (DOM nodes + textContent only).
-const pipeCells = l => l.trim().replace(/^\|/,'').replace(/(^|[^\\])\|$/,'$1').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g,'|').trim());
-const isPipeRow = l => l.includes('|') && l.trim().length > 1;
-const isPipeSep = (l, n) => { const c=pipeCells(l); return l.includes('|') && c.length===n && c.every(x => /^:?-+:?$/.test(x)); };
-
-function buildTable(headerLine, bodyLines) {
-  const table=document.createElement('table');
-  const head=table.createTHead().insertRow();
-  const heads=pipeCells(headerLine), n=heads.length;
-  heads.forEach(c => { const th=document.createElement('th'); th.textContent=c; head.appendChild(th); });
-  const rows=bodyLines.map(l => { const cells=pipeCells(l); return Array.from({length:n}, (_, k) => cells[k]); });
-  const cols=heads.map((h, k) => fmtColumn(h, rows.map(r => r[k] ?? '')));  // thousands separators, like the prose
-  const body=table.createTBody();
-  rows.forEach((_, i) => {
-    const tr=body.insertRow();
-    cols.forEach(col => {
-      const c=col[i]; const td=tr.insertCell(); td.textContent=c;
-      if(/^[-+]?(\d[\d.,]*|[.,]\d[\d.,]*)\s*%?$/.test(c)) td.className='num';
-    });
-  });
-  return table;
-}
-
-function renderAnswer(el, text) {
-  el.textContent='';
-  const lines=text.split('\n'); let buf=[];
-  const flush=()=>{ const t=buf.join('\n').trim(); if(t) el.append(document.createTextNode(t)); buf=[]; };
-  for(let i=0;i<lines.length;i++){
-    if(isPipeRow(lines[i]) && i+1<lines.length && isPipeSep(lines[i+1], pipeCells(lines[i]).length)){
-      flush();
-      const n=pipeCells(lines[i]).length, lead=lines[i].trim().startsWith('|');  // piped header => piped rows
-      let j=i+2; while(j<lines.length && isPipeRow(lines[j]) && pipeCells(lines[j]).length===n && (lead ? lines[j].trim().startsWith('|') : true)) j++;
-      el.append(buildTable(lines[i], lines.slice(i+2,j)));
-      i=j-1;
-    } else buf.push(lines[i]);
-  }
-  flush();
-}
-
-// Reveal streamed text at a steady pace: Gemini sends a short answer in a few big chunks,
-// so appending each chunk as it lands would still look like one block. The backlog drains in about a second.
-function makeReveal(getEl, live) {
-  let target='', shown=0, raf=0; const waiters=[];
-  const draw=()=>{ renderAnswer(getEl(), target.slice(0,shown)); messages.scrollTop=messages.scrollHeight; };
-  const step=()=>{
-    raf=0; const back=target.length-shown; if(back<=0 || !live()) return;
-    shown=Math.min(target.length, shown+Math.max(2,Math.ceil(back/20))); draw();
-    if(shown<target.length) raf=requestAnimationFrame(step); else waiters.splice(0).forEach(f=>f());
-  };
-  return {
-    push(t){ target+=t; if(!raf) raf=requestAnimationFrame(step); },
-    stop(){ cancelAnimationFrame(raf); raf=0; waiters.splice(0).forEach(f=>f()); },
-    // resolves once everything is shown (or after 3 s, e.g. a background tab pauses animation frames)
-    drain(){ return shown>=target.length ? Promise.resolve() : new Promise(res=>{ waiters.push(res); setTimeout(res,3000); }); },
-    finish(){ this.stop(); shown=target.length; if(target) draw(); },
-  };
-}
-
-function addTrace(title, payload) {
-  const d=document.createElement('details'); d.className='trace';
-  const s=document.createElement('summary'); s.textContent=title;
-  const b=document.createElement('div'); b.className='trace-body';
-  b.textContent=typeof payload==='string'?payload:JSON.stringify(payload,null,2);
-  d.append(s,b); messages.appendChild(d); messages.scrollTop=messages.scrollHeight; return b;
-}
-
-// One collapsed step block (summary, input, result), shared by the live stream and reloaded history.
-function addStepBlock(name) {
-  const d=document.createElement('details'); d.className='trace';
-  const s=document.createElement('summary'); s.textContent=`⚙ ${name||'tool'}`;
-  const inputSec=document.createElement('div'); inputSec.className='trace-body';
-  const resultSec=document.createElement('div'); resultSec.className='trace-body'; resultSec.style.display='none';
-  d.append(s,inputSec,resultSec); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;
-  return {details:d,summary:s,inputSec,resultSec};
-}
-function showStepResult(entry, name, status, content) {
-  entry.summary.textContent=`⚙ ${name||'tool'} (${status==='error'?'error':'done'})`;
-  entry.resultSec.style.display='';
-  entry.resultSec.textContent=`--- result ---\n${content}`;
-}
-
-function addThinking() {
-  const d=document.createElement('details'); d.className='thinking';
-  const s=document.createElement('summary'); s.textContent='Thinking…';
-  const b=document.createElement('div'); b.className='trace-body';
-  d.append(s,b); messages.appendChild(d); messages.scrollTop=messages.scrollHeight; return b;
-}
-
-// ── Session list ─────────────────────────────────────────────────
-async function loadSessionList() {
-  const res = await fetch('/api/sessions');
-  if (!res.ok) return;
-  const list = await res.json();
-  sessionList.innerHTML = '';
-  list.forEach(s => {
-    const item = document.createElement('div');
-    item.className = 'session-item' + (s.session_id === sessionId ? ' active' : '');
-    item.dataset.id = s.session_id;
-    item.innerHTML =
-      `<div class="si-title">${esc(s.title || s.session_id.slice(0,8))}</div>` +
-      `<div class="si-date">${fmtDate(s.created_at)}</div>` +
-      `<button class="si-delete" title="Delete">✕</button>`;
-    item.querySelector('.si-delete').onclick = async e => {
-      e.stopPropagation();
-      await fetch(`/api/session/${s.session_id}`, {method:'DELETE'});
-      if (s.session_id === sessionId) await newSession();
-      else loadSessionList();
-    };
-    item.onclick = () => switchSession(s.session_id);
-    sessionList.appendChild(item);
-  });
-}
-
-function markActive(sid) {
-  document.querySelectorAll('.session-item').forEach(el =>
-    el.classList.toggle('active', el.dataset.id === sid));
-}
-
-let switchToken = 0;      // bumped on every thread change; streams and history loads compare against it
-const busy = new Set();   // thread ids with an answer still streaming
-let historyLoading = false;  // Send stays off until earlier turns are drawn
-const syncSend = () => { sendBtn.disabled = historyLoading || busy.has(sessionId); };
-async function switchSession(sid) {
-  if (sid === sessionId) return;
-  const token = ++switchToken;
-  sessionId = sid;
-  historyLoading = true; syncSend();
-  document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
-  document.querySelector('#uploadStatus').textContent = 'No file yet';
-  document.querySelector('#file').value = '';
-  messages.innerHTML = '';
-  addMessage('sys', 'Thread · ' + sid.slice(0,8));
-  markActive(sid);
-  const status = busy.has(sid) ? addMessage('sys', 'Still answering… the reply will appear when it is done') : null;
-  try { await loadHistory(sid, token, status); }
-  finally { if (token === switchToken) { historyLoading = false; syncSend(); } }
-}
-
-// Render a thread's stored messages; a newer switch wins.
-// "replace" is an element (status line) to drop when the history lands; reload=true clears the view first.
-async function loadHistory(sid, token, replace, reload = false) {
-  let history;
-  try {
-    const r = await fetch(`/api/session/${sid}/messages`);
-    if (!r.ok) return;
-    history = await r.json();
-  } catch (_) { return; }
-  if (token !== switchToken || sessionId !== sid) return;
-  if (reload && busy.has(sid)) return;
-  if (reload) { messages.innerHTML = ''; addMessage('sys', 'Thread · ' + sid.slice(0,8)); }
-  history.forEach(m => {
-    (m.steps||[]).forEach(s => {  // saved agent steps, collapsed above the answer like the live ones
-      const entry = addStepBlock(s.name);
-      entry.inputSec.textContent = s.input;
-      showStepResult(entry, s.name, s.status, s.content);
-    });
-    const el = addMessage(m.role);
-    if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
-  });
-  if (replace && !reload) messages.appendChild(replace);  // keep the status line below the history
-}
-
-async function newSession() {
-  switchToken++;
-  historyLoading = false;
-  const r = await fetch('/api/session', {method:'POST'});
-  const j = await r.json();
-  sessionId = j.session_id;
-  syncSend();  // brand-new thread cannot be busy
-  document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
-  document.querySelector('#uploadStatus').textContent = 'No file yet';
-  document.querySelector('#file').value = '';
-  messages.innerHTML = '';
-  await loadSessionList();
-}
-
-document.querySelector('#new-chat-btn').onclick = newSession;
-
-// ── Upload ───────────────────────────────────────────────────────
-async function doUpload() {
-  const f=document.querySelector('#file').files[0]; if(!f) return;
-  document.querySelector('#uploadStatus').textContent='Uploading…';
-  const fd=new FormData(); fd.append('file',f);
-  const r=await fetch(`/api/upload/${sessionId}`,{method:'POST',body:fd});
-  const j=await r.json();
-  if(r.ok) {
-    document.querySelector('#uploadStatus').textContent=`${j.filename} (${Math.round(j.size/1024)} KB)`;
-    addMessage('sys', `Uploaded: ${j.filename} (${Math.round(j.size/1024)} KB)`);
-  } else {
-    document.querySelector('#uploadStatus').textContent=j.detail||'Upload failed';
-    addMessage('sys', `Upload failed: ${j.detail||'unknown'}`);
-  }
-}
-// auto-upload on file select; keep button for manual re-upload
-document.querySelector('#file').onchange = doUpload;
-document.querySelector('#uploadBtn').onclick = doUpload;
-
-// ── Chat ─────────────────────────────────────────────────────────
-sendBtn.onclick = async () => {
-  const text=input.value.trim(); if(!text||!sessionId) return;
-  if(busy.has(sessionId)) return;
-  const thread=sessionId, myGen=switchToken, live=()=>switchToken===myGen;  // after any switch keep draining, never draw again
-  busy.add(thread); addMessage('user',text); input.value=''; sendBtn.disabled=true;
-  let answer=null;  // created on first token so trace blocks appear above the answer
-  const getAnswer=()=>answer||(answer=addMessage('assistant',''));
-  const reveal=makeReveal(getAnswer, live);
-
-  const toolTraces = new Map();
-  let thinkingBody = null;
-
-  function getOrCreateToolTrace(id, name) {
-    if(toolTraces.has(id)) return toolTraces.get(id);
-    const entry=addStepBlock(name);
-    toolTraces.set(id,entry); return entry;
-  }
-
-  try {
-    const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId,message:text})});
-    if(!r.ok){if(!live()) return; const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Error ${r.status}: ${j.detail||r.statusText}`; return;}
-    loadSessionList();  // the thread has a title now, so it can be reopened while it streams
-    const reader=r.body.getReader(); const decoder=new TextDecoder(); let buffer='';
-    while(true){
-      const {value,done}=await reader.read(); if(done) break;
-      buffer+=decoder.decode(value,{stream:true});
-      const frames=buffer.split('\n\n'); buffer=frames.pop();
-      for(const frame of frames){
-        if(!live()) continue;
-        const line=frame.split('\n').find(x=>x.startsWith('data: ')); if(!line) continue;
-        const e=JSON.parse(line.slice(6));
-        if(e.event==='token'){
-          reveal.push(e.text);
-        } else if(e.event==='thinking'){
-          if(!thinkingBody) thinkingBody=addThinking();
-          thinkingBody.textContent+=e.text;
-        } else if(e.event==='tool_start'){
-          const entry=getOrCreateToolTrace(e.id,e.name);
-          entry.summary.textContent=`⚙ ${e.name||'tool'} (running…)`;
-          if(e.input!=null) entry.inputSec.textContent=typeof e.input==='string'?e.input:JSON.stringify(e.input,null,2);
-        } else if(e.event==='tool_result'){
-          const entry=toolTraces.get(e.id);
-          if(entry){
-            showStepResult(entry,e.name,e.status,e.content);
-          } else {
-            addTrace(`⚙ ${e.name||'tool'} (done)`,e.content);
-          }
-        } else if(e.event==='update'){
-          addTrace(e.ns?.length?'Subagent / update':'Agent activity',e.data);
-        } else if(e.event==='error'){
-          addTrace('Error',[e.reason,e.detail||e.message].filter(Boolean).join(': ')||'Unknown error');
-        }
-      }
-      messages.scrollTop=messages.scrollHeight;
-    }
-    if(live()) { await reveal.drain(); reveal.finish(); }
-    // refresh sidebar so new thread title appears
-    loadSessionList();
-  } finally {
-    reveal.stop();  // stream failed or the user switched threads: no more drawing
-    busy.delete(thread); syncSend();
-    // user came back to this thread mid-stream: show the finished answer without a click
-    if(!live() && sessionId===thread) loadHistory(thread, switchToken, null, true);
-  }
-};
-
-input.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendBtn.click();}});
-
-// ── Boot ─────────────────────────────────────────────────────────
-newSession();
-fetch('/api/info').then(r => r.json()).then(i => {
-  document.querySelector('#subtitle').textContent = `CSV/XLSX · ${i.model} · ${i.execution} execution`;
-}).catch(() => {});  // keep the plain subtitle if the server does not answer
-</script>
+<script src="/static/lib.js"></script>
+<script src="/static/app.js"></script>
 </body>
 </html>
