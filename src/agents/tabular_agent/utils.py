@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
@@ -59,3 +60,26 @@ def message_text(content) -> str:
                 parts.append(block)
         return "".join(parts)
     return str(content or "")
+
+
+_ROOTS = "home|root|tmp|var|usr|opt|srv|mnt|workspaces|app|data|Users|etc|proc|sys|private"
+_ABS_PATH = re.compile(
+    r"""(?P<q>["'])(?P<qp>/[^"'\n]*/[^"'\n]*|[A-Za-z]:\\[^"'\n]*)(?P=q)"""  # quoted path: whole
+    rf"|(?<![\w.)\]/:])(?P<bare>(?:/(?:{_ROOTS}))(?:/[\w.\-@+]+)+/?)"  # bare path under a real root
+    r"|(?<!\w)(?P<win>[A-Za-z]:\\(?:[^\s\\\"']+\\)*[^\s\\\"']*)"  # bare Windows path
+)
+
+
+def scrub_paths(text: str) -> str:
+    """Hide local absolute paths from UI/API output: workspace files become <workspace>/name, others <path>/name."""
+    def clean(raw: str) -> str:
+        p = raw.replace("\\", "/").rstrip("/")
+        ws = re.search(r"/workspaces/[^/]+/(.*)", p)
+        return "<workspace>/" + ws.group(1) if ws else "<path>/" + p.rsplit("/", 1)[-1]
+
+    def repl(m: re.Match) -> str:
+        if m.group("qp") is not None:
+            return m.group("q") + clean(m.group("qp")) + m.group("q")
+        return clean(m.group("bare") or m.group("win"))
+
+    return _ABS_PATH.sub(repl, text)

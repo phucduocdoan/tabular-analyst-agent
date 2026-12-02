@@ -16,7 +16,7 @@ from agents.tabular_agent.node import (
     make_no_files_node,
     make_solve_node,
 )
-from agents.tabular_agent.utils import message_text
+from agents.tabular_agent.utils import message_text, scrub_paths
 from agents.tabular_agent.prompt import NO_FILES_ANSWER, NO_FILES_ANSWER_EN, get_format_answer_system
 from agents.tabular_agent.state import TabularState
 from schemas.retrieval import RetrievedTable
@@ -224,9 +224,32 @@ def test_exception_message_hides_absolute_paths():
     assert "FileNotFoundError" in err["content"]
 
 
-def test_scrub_paths_keeps_relative_paths_and_arithmetic():
-    from agents.tabular_agent.node import _scrub_paths
-    text = "data/sales.csv a/b/c 10/2/5 x = (a / b) C:\\Users\\x\\f.py"
-    out = _scrub_paths(text)
-    assert out.startswith("data/sales.csv a/b/c 10/2/5 x = (a / b)")
-    assert "Users" not in out
+@pytest.mark.parametrize("text", [
+    "data/sales.csv a/b/c 10/2/5 x = (a / b)",
+    "x = 10 /2/3",
+    "'Revenue /Cost/Ratio'",
+    "see https://example.com/home/docs/a.html",
+    "s3://bucket/home/x/data.csv",
+])
+def test_scrub_paths_keeps_non_paths(text):
+    assert scrub_paths(text) == text
+
+
+def test_scrub_paths_hides_paths():
+    assert scrub_paths("open /home/x/proj/a.csv now") == "open <path>/a.csv now"
+    assert scrub_paths('File "/home/my user/proj/x.py", line 1') == 'File "<path>/x.py", line 1'
+    assert scrub_paths('File "/srv/app/workspaces/abc/_agent_code.py"') == 'File "<workspace>/_agent_code.py"'
+    assert scrub_paths("C:\\Users\\x\\f.py") == "<path>/f.py"
+    assert scrub_paths("/workspaces/abc/out/r.csv") == "<workspace>/out/r.csv"
+
+
+def test_stdout_is_scrubbed_in_step_result():
+    events = asyncio.run(_collect_step_events([_payload(stdout="saved /home/x/p/out.csv\n", has_result=True, result=1)], [_ai_call("result = 1", "c1")]))
+    res = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")
+    assert "/home/x" not in res["content"] and "<path>/out.csv" in res["content"]
+
+
+def test_guard_execution_failed_hides_paths():
+    from agents.tabular_agent.solve.guards import guard_result
+    g = guard_result({"exit_code": 1, "stderr": _TB})
+    assert "/home/x" not in g.error and "<workspace>/_agent_code.py" in g.error

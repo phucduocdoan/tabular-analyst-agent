@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
 from agents.tabular_agent.lang import pick
-from agents.tabular_agent.utils import message_text
+from agents.tabular_agent.utils import message_text, scrub_paths
 from api.deps import SAFE_SESSION_ID, get_or_create_agent
 from rag.retriever.factory import make_retrieve_fn
 from api.openai_adapter import build_openai_response, openai_stream
@@ -99,7 +99,7 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
             async for event in agent.stream(request.message, thread_id=request.session_id):
                 yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
         except Exception as exc:
-            error = {"event": "error", "message": str(exc)}
+            error = {"event": "error", "message": scrub_paths(str(exc))}
             yield f"data: {json.dumps(error, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
@@ -143,7 +143,7 @@ async def openai_chat_completions(request: ChatCompletionRequest, req: Request):
                     "id": req_id,
                     "object": "chat.completion.chunk",
                     "model": request.model,
-                    "choices": [{"index": 0, "delta": {"content": f"[error] {exc}"}, "finish_reason": "stop"}],
+                    "choices": [{"index": 0, "delta": {"content": f"[error] {scrub_paths(str(exc))}"}, "finish_reason": "stop"}],
                 }
                 yield f"data: {json.dumps(error_chunk, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"

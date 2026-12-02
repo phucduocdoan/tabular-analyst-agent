@@ -52,6 +52,22 @@ def test_stream_route_maps_steps_to_tool_frames_the_ui_renders(tmp_path, monkeyp
     assert frames[2] == {"event": "token", "text": "Done"}
 
 
+def test_stream_error_frame_hides_absolute_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    (tmp_path / "sess1").mkdir()
+    agent = MagicMock()
+
+    async def stream(message, thread_id=None, **_):
+        raise FileNotFoundError("'/home/x/proj/workspaces/abc/data/a.csv' missing")
+        yield  # pragma: no cover
+
+    agent.stream = stream
+    r = _client(agent).post("/api/chat/stream", json={"session_id": "sess1", "message": "hi"})
+    frames = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+    assert frames[-1]["event"] == "error"
+    assert "/home/x" not in frames[-1]["message"] and "<workspace>/data/a.csv" in frames[-1]["message"]
+
+
 def test_openai_adapter_output_unchanged_by_step_events():
     async def events(items):
         for e in items:

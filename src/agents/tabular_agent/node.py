@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -28,7 +27,7 @@ from agents.tabular_agent.solve.grounding import (
 )
 from agents.tabular_agent.solve.guards import guard_result
 from agents.tabular_agent.solve.profile import profile_file_core
-from agents.tabular_agent.utils import compact_messages, get_last_human_content, message_text
+from agents.tabular_agent.utils import compact_messages, get_last_human_content, message_text, scrub_paths
 from agents.tabular_agent.state import TabularState
 from config import settings
 from tools.sandbox import execute_python_code
@@ -224,18 +223,6 @@ _TRACE_CODE_CHARS = 4000
 _TRACE_OUTPUT_CHARS = 3000
 
 
-_ABS_PATH = re.compile(r"(?<![\w.)\]/])(?:/[\w.\-@+]+){2,}/?|(?<![\w])[A-Za-z]:\\(?:[^\s\\\"']+\\)*[^\s\\\"']*")
-
-
-def _scrub_paths(text: str) -> str:
-    """Hide local absolute paths from UI traces: workspace files become <workspace>/name."""
-    def repl(m: re.Match) -> str:
-        p = m.group(0).replace("\\", "/").rstrip("/")
-        ws = re.search(r"/workspaces/[^/]+/(.*)", p)
-        return "<workspace>/" + ws.group(1) if ws else "<path>/" + p.rsplit("/", 1)[-1]
-    return _ABS_PATH.sub(repl, text)
-
-
 def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n[... truncated {len(text) - limit} chars]"
 
@@ -325,14 +312,14 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 try:
                     payload = json.loads(await execute_python_code(session_id, code))
                 except Exception as exc:
-                    await _emit_step("step_result", step_id, title, _scrub_paths(f"{type(exc).__name__}: {exc}"), "error")
+                    await _emit_step("step_result", step_id, title, _clip(scrub_paths(f"{type(exc).__name__}: {exc}"), _TRACE_OUTPUT_CHARS), "error")
                     raise
                 repl_steps += 1
                 if payload.get("has_result"):
                     last_payload = payload
                     last_code = code
-                stdout = (payload.get("stdout") or "")[:settings.max_execute_python_stdout_chars]
-                stderr_raw = _scrub_paths(payload.get("stderr") or "")
+                stdout = scrub_paths((payload.get("stdout") or "")[:settings.max_execute_python_stdout_chars])
+                stderr_raw = scrub_paths(payload.get("stderr") or "")
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
                 result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""

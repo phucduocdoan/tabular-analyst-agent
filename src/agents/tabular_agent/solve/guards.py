@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from agents.tabular_agent.utils import scrub_paths
 from config import settings
 
 
@@ -39,7 +40,7 @@ def guard_result(payload: dict | None) -> GuardResult:
 
     if payload.get("exit_code", 0) != 0:
         stderr = str(payload.get("stderr") or payload.get("stdout") or "").strip()
-        return GuardResult(False, error=f"execution_failed: {stderr[:500]}")
+        return GuardResult(False, error=f"execution_failed: {scrub_paths(stderr)[:500]}")
 
     if not payload.get("has_result"):
         return GuardResult(False, error="result_guard_failed: missing_result")
