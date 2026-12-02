@@ -296,7 +296,7 @@ function summaryCard(sm) {
     h('div', { class: 'stats' }, stat(sm.rows.toLocaleString('en-US'), 'rows'), stat(String(sm.columns.length), 'columns'),
       stat(nm.toLocaleString('en-US'), 'missing values'), stat(fmtBytes(sm.size_bytes), sm.kind === 'csv' ? 'CSV file' : 'Excel file')),
     h('div', { class: 'cols' }, sm.columns.slice(0, MAXC).map(c => h('span', { class: 'col-t', title: c.name + ' (' + c.type + ')' }, h('code', {}, c.name), h('small', {}, c.type))),
-      sm.columns.length > MAXC ? h('span', { class: 'col-t' }, h('small', {}, '+' + (sm.columns.length - MAXC) + ' more')) : null),
+      sm.columns.length > MAXC ? h('button', { class: 'col-t more', title: 'Open the preview to see every column', onclick: () => openPanel(sm.filename) }, h('small', {}, '+' + (sm.columns.length - MAXC) + ' more')) : null),
     h('div', { class: 'health' + (ok ? '' : ' warn'), title: 'Counted by pandas over the whole file' }, ic(ok ? 'check' : 'alert', 16),
       ok ? 'Data health: no missing values, no duplicate rows' : 'Data health: ' + hp.join(', ')));
 }
@@ -545,12 +545,15 @@ function makeReveal(t, live) {
   let target = '', shown = 0, raf = 0; const waiters = [];
   const draw = () => { const stick = atBottom(); renderAnswer(t.ans, target.slice(0, shown), false); t.text = target.slice(0, shown); if (stick) toBottom(); };
   const step = () => {
-    raf = 0; const back = target.length - shown; if (back <= 0 || !live()) return;
+    raf = 0; if (!live()) { waiters.splice(0).forEach(f => f()); return; }
+    const back = target.length - shown; if (back <= 0) return;
     shown = Math.min(target.length, shown + Math.max(2, Math.ceil(back / 20))); draw();
     if (shown < target.length) raf = requestAnimationFrame(step); else waiters.splice(0).forEach(f => f());
   };
   return {
     push(x) { target += x; if (!raf) raf = requestAnimationFrame(step); },
+    // the final answer differs from what streamed: keep the common start, animate the rest
+    replace(x) { let k = 0; while (k < shown && k < x.length && x[k] === target[k]) k++; target = x; shown = k; if (!raf) raf = requestAnimationFrame(step); },
     stop() { cancelAnimationFrame(raf); raf = 0; waiters.splice(0).forEach(f => f()); },
     // resolves once everything is shown (or after 3 s, e.g. a background tab pauses animation frames)
     drain() { return shown >= target.length ? Promise.resolve() : new Promise(res => { waiters.push(res); setTimeout(res, 3000); }); },
@@ -563,6 +566,8 @@ setInterval(() => {
   document.querySelectorAll('.step.run .time').forEach(el => { const s = el._step; if (s && s.t0) el.textContent = fmtDuration(performance.now() - s.t0); });
 }, 200);
 
+const STOPPED_TEXT = 'Stopped before an answer.';
+const STAGE = { orchestrate: 'Reading the question', plan_query: 'Planning the query', retrieval: 'Finding the files', verify_coverage: 'Checking the files cover it', solve: 'Working on it', format_answer: 'Writing the answer', direct_answer: 'Answering', no_files: 'Checking for files' };
 // ── Send ─────────────────────────────────────────────────────────
 async function send(text) {
   if (!text || historyLoading || uploading || (sid && busy.has(sid))) return;
@@ -579,7 +584,8 @@ async function send(text) {
   const sentAt = performance.now();
   const start = { name: 'Starting', status: 'run', t0: performance.now() };
   let pseudo = true;
-  const dropPseudo = () => { if (pseudo) { pseudo = false; t.stepsBox.replaceChildren(); } };
+  const dropPseudo = () => { if (pseudo) { pseudo = false; live_box.replaceChildren(); t.stepsBox.replaceChildren(); } };
+  let stage = null;  // the server's current node, shown with its own timer until the first real step or token
   const byId = new Map();
   const live_box = h('div', { class: 'steps' }); t.stepsBox.append(live_box);
   start.el = buildStep(start); live_box.append(start.el);
@@ -600,6 +606,13 @@ async function send(text) {
         let e; try { e = JSON.parse(line.slice(6)); } catch (_) { continue; }
         const stick = atBottom();
         if (e.event === 'token') { dropPseudo(); live_box.hidden = false; reveal.push(e.text); }
+        else if (e.event === 'replace') { dropPseudo(); reveal.replace(e.text); }
+        else if (e.event === 'node_start') {
+          if (pseudo && STAGE[e.node]) {
+            if (stage) { stage.status = 'ok'; stage.ms = performance.now() - stage.t0; paintStep(stage); } else start.el.remove();
+            stage = { name: STAGE[e.node], status: 'run', t0: performance.now() }; stage.el = buildStep(stage); live_box.append(stage.el);
+          }
+        }
         else if (e.event === 'tool_start') {
           const code = isCodeStep({ name: e.name, status: 'ok' });
           const step = { id: e.id, name: e.name, input: e.input == null ? '' : typeof e.input === 'string' ? e.input : JSON.stringify(e.input, null, 2), content: '', status: 'run', t0: performance.now(), open: code };
@@ -614,11 +627,11 @@ async function send(text) {
         if (stick) toBottom();
       }
     }
-    if (live()) { await reveal.drain(); reveal.finish(); }
+    if (live()) { await reveal.drain(); if (live()) reveal.finish(); }
     loadThreads();
   } catch (err) {
     if (err.name === 'AbortError') stopped = true;
-    else { if (live()) { dropPseudo(); notice('The connection was interrupted: ' + err.message, true); } }
+    else if (live()) { reveal.finish(); dropPseudo(); notice('The connection was interrupted: ' + err.message, true); }
   } finally {
     reveal.stop();
     busy.delete(thread); if (switchToken === myGen) abortCtl = null; 
@@ -629,7 +642,7 @@ async function send(text) {
         for (const st of t.steps) if (st.status === 'run') { st.status = 'stopped'; st.ms = null; }
         dropPseudo();
         await finishTurn(t, { last: true, stopped: true });
-        t.foot.append(h('div', { class: 'notice' }, ic('stop', 14), t.text ? 'Stopped. The partial answer above is not complete.' : 'Stopped before an answer was written.'));
+        t.foot.append(h('div', { class: 'notice' }, ic('stop', 14), t.text ? 'Stopped. The partial answer above is not complete.' : STOPPED_TEXT));
       } else {
         for (const st of t.steps) if (st.status === 'run') { st.status = 'error'; st.ms = null; }
         dropPseudo();
@@ -651,9 +664,9 @@ function renderEmpty() {
   view.replaceChildren(h('div', { class: 'empty' },
     h('h1', {}, 'What would you like to know about your data?'),
     h('p', { class: 'sub' }, 'Attach a CSV or Excel file, then ask in plain English.'),
-    h('div', { class: 'samples' }, h('div', { class: 'lbl' }, 'Try a sample question once a file is attached'),
-      samples.map(q => h('button', { class: 'sq', onclick: () => setInput(q) }, ic('msg', 16), q))),
     h('button', { class: 'trysample', onclick: trySample }, ic('table', 16), 'Try sample data'),
+    h('div', { class: 'samples' }, h('div', { class: 'lbl' }, 'Or attach your file, then try a question like'),
+      samples.map(q => h('button', { class: 'sq', onclick: () => setInput(q) }, ic('msg', 16), q))),
     h('div', { class: 'dropnote' }, ic('upload', 16), 'Or drop a .csv, .xlsx or .xls file anywhere on this page')));
 }
 // Uploads the bundled synthetic CSV (static/sample_sales.csv) and puts a suggested question in the box
@@ -687,6 +700,7 @@ function showThread(history) {
   const turns = [];
   for (const m of history) {
     if (m.role === 'user') { t = newTurn(m.text); turns.push(t); }
+    else if (m.stopped) { if (!t || t.text) { t = newTurn(null); turns.push(t); } t.stopped = true; }
     else { if (!t || t.text) { t = newTurn(null); turns.push(t); } t.text = m.text; t.steps = (m.steps || []).map(s => ({ ...s, status: s.status === 'error' ? 'error' : 'ok', ms: null })); }
   }
   return turns;
@@ -699,7 +713,7 @@ async function loadHistory(forSid, token, reload, status) {
   if (reload && busy.has(forSid)) return;
   if (!history.length) { if (!files.length && !view.querySelector('.turn')) renderEmpty(); return; }
   const turns = showThread(history);
-  for (let i = 0; i < turns.length; i++) await finishTurn(turns[i], { last: i === turns.length - 1, stopped: false });
+  for (let i = 0; i < turns.length; i++) { await finishTurn(turns[i], { last: i === turns.length - 1, stopped: false }); if (turns[i].stopped) turns[i].foot.append(h('div', { class: 'notice' }, ic('stop', 14), STOPPED_TEXT)); }
   if (status && busy.has(forSid)) view.append(status);
   toBottom();
 }

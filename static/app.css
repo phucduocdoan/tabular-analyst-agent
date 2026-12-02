@@ -142,7 +142,7 @@ tr:last-child td{border-bottom:0}
 .disc{text-align:center;font-size:12px;color:var(--mute);margin-top:8px}
 /* empty */
 .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;padding:0 24px 40px}
-.empty h1{font-size:32px;font-weight:600;letter-spacing:-.02em;margin-bottom:8px;text-align:center}
+.empty h1{font-size:30px;text-wrap:balance;max-width:720px;font-weight:600;letter-spacing:-.02em;margin-bottom:8px;text-align:center}
 .empty p.sub{color:var(--mute);margin-bottom:28px;text-align:center}
 .samples{display:flex;flex-direction:column;gap:8px;width:100%;max-width:712px;margin:18px 0 0}
 .samples .lbl{font-size:12.5px;color:var(--mute);font-weight:600;padding-left:4px}
@@ -161,7 +161,7 @@ tr:last-child td{border-bottom:0}
 .stat span{font-size:12.5px;color:var(--mute)}
 .cols{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
 .col-t{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:4px 10px;font-size:13px;max-width:100%}
-.col-t code{font-family:var(--mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.col-t code{max-width:220px;font-family:var(--mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .col-t small{color:var(--mute);font-size:12px}
 .health{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ok);margin-top:12px}
 .health.warn{color:var(--warn)}
@@ -195,8 +195,9 @@ tr:last-child td{border-bottom:0}
 .pv th.r .sa{order:0}
 .sinfo{border:0;background:none;color:#767d89;padding:0 0 0 4px;cursor:pointer;vertical-align:middle;line-height:1}
 .sinfo:hover{color:var(--acc)}
-.trysample{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-top:12px}
-.trysample:hover{background:var(--side)}
+.trysample{display:inline-flex;align-items:center;gap:8px;border:1px solid #17191c;border-radius:12px;background:#17191c;color:#fff;padding:12px 22px;font:inherit;font-size:15px;font-weight:600;cursor:pointer;margin-top:4px}
+.trysample:hover{background:#2b2f35}
+.col-t.more{cursor:pointer;background:#fff;font:inherit}.col-t.more:hover{background:var(--side)}
 .trysample:disabled{opacity:.6;cursor:default}
 .numlink{cursor:pointer;border-radius:3px;text-decoration:underline dotted var(--acc);text-underline-offset:3px}
 .numlink:hover,.numlink:focus-visible{background:#e6edfb;outline:none}
