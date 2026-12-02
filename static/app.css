@@ -132,7 +132,7 @@ tr:last-child td{border-bottom:0}
 .box.drag{border:2px dashed var(--acc);background:var(--accbg);padding:9px 11px}
 .crow{display:flex;align-items:flex-end;gap:8px}
 .crow textarea{flex:1;min-width:0;border:0;outline:0;resize:none;background:none;font:inherit;font-size:15.5px;line-height:1.5;padding:7px 4px;max-height:168px;color:var(--ink)}
-.crow textarea::placeholder{color:#767d89}
+.crow textarea::placeholder{color:#5f6773}
 .circ{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none}
 .circ.ghost{color:var(--mute)}
 .circ.ghost:hover{background:var(--hov);color:var(--ink)}
@@ -182,8 +182,8 @@ tr:last-child td{border-bottom:0}
 .pv th,.pv td{padding:7px 12px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .pv thead th{position:sticky;top:0;z-index:2;box-shadow:0 1px 0 var(--line);vertical-align:bottom;cursor:pointer}
 .pv thead th:hover{background:var(--hov)}
-.pv th small{display:block;font-weight:400;font-size:11px;color:#767d89;margin-top:1px}
-.pv td.idx,.pv th.idx{color:#767d89;font-variant-numeric:tabular-nums;padding-right:6px;width:36px;cursor:default;text-align:right}
+.pv th small{display:block;font-weight:400;font-size:11px;color:#5f6773;margin-top:1px}
+.pv td.idx,.pv th.idx{color:#5f6773;font-variant-numeric:tabular-nums;padding-right:6px;width:36px;cursor:default;text-align:right}
 .pv th.idx:hover{background:#fafaf8}
 .pstate{padding:32px 18px;color:var(--mute);font-size:14px}
 .pf{padding:8px 18px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);display:flex;justify-content:space-between;gap:12px}
@@ -193,7 +193,7 @@ tr:last-child td{border-bottom:0}
 .pop dt{color:var(--mute)}.pop dd{text-align:right;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pv thead th .sa{display:inline-block;width:12px;color:var(--acc);font-weight:700}
 .pv th.r .sa{order:0}
-.sinfo{border:0;background:none;color:#98a0ab;padding:0 0 0 4px;cursor:pointer;vertical-align:middle;line-height:1}
+.sinfo{border:0;background:none;color:#767d89;padding:0 0 0 4px;cursor:pointer;vertical-align:middle;line-height:1}
 .sinfo:hover{color:var(--acc)}
 .trysample{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-top:12px}
 .trysample:hover{background:var(--side)}
