@@ -223,18 +223,27 @@ async function switchSession(sid) {
   messages.innerHTML = '';
   addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8));
   markActive(sid);
+  const status = busy.has(sid) ? addMessage('sys', 'Still answering… the reply will appear when it is done') : null;
+  await loadHistory(sid, token, status);
+}
+
+// Render a thread's stored messages. A newer switch, or a message sent while loading, wins.
+// "replace" is an element (status line) to drop when the history lands; reload=true clears the view first.
+async function loadHistory(sid, token, replace, reload = false) {
   let history;
   try {
     const r = await fetch(`/api/session/${sid}/messages`);
     if (!r.ok) return;
     history = await r.json();
   } catch (_) { return; }
-  // a newer switch, or a message sent while loading, wins over this history
-  if (token !== switchToken || sessionId !== sid || messages.querySelector('.msg.user')) return;
+  if (token !== switchToken || sessionId !== sid) return;
+  if (reload ? busy.has(sid) : messages.querySelector('.msg.user')) return;
+  if (reload) { messages.innerHTML = ''; addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8)); }
   history.forEach(m => {
     const el = addMessage(m.role);
     if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
   });
+  if (replace && !reload) messages.appendChild(replace);  // keep the status line below the history
 }
 
 async function newSession() {
@@ -336,7 +345,11 @@ sendBtn.onclick = async () => {
     if(answer && live()) renderAnswer(answer, answer.textContent);
     // refresh sidebar so new thread title appears
     loadSessionList();
-  } finally { busy.delete(thread); sendBtn.disabled=busy.has(sessionId); }
+  } finally {
+    busy.delete(thread); sendBtn.disabled=busy.has(sessionId);
+    // user came back to this thread mid-stream: show the finished answer without a click
+    if(!live() && sessionId===thread) loadHistory(thread, switchToken, null, true);
+  }
 };
 
 input.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendBtn.click();}});
