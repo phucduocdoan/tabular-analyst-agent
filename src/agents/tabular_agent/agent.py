@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import AIMessage
 from loguru import logger
 
 from agents.base.agent import BaseAgent
@@ -20,6 +21,9 @@ from tools.sandbox import session_dir, stage_profiler, stage_workspace_file
 
 async def _noop_retrieve(_queries, _hyde_text, _top_k):
     return []
+
+
+STOPPED_NOTE = "(The user stopped this question before an answer was written. Do not answer it.)"
 
 
 def _fresh_turn_state() -> dict[str, Any]:
@@ -272,6 +276,20 @@ class TabularAgent(BaseAgent):
         except Exception:  # the answer is already out; a lost trace must not turn it into an error
             logger.exception("could not save the steps of this turn")
         yield {"event": "done"}
+
+    async def mark_stopped(self, thread_id: str | None = None) -> None:
+        """The client stopped a turn before an answer was saved: close it with a short note.
+
+        Otherwise the unanswered question stays last in the thread and the next answer would address both.
+        """
+        if self._checkpointer is None:
+            return
+        config = {"configurable": {"thread_id": thread_id or self._session_id}}
+        messages = await self.get_messages(thread_id)
+        if not messages or messages[-1].type != "human":
+            return
+        note = AIMessage(content=STOPPED_NOTE, additional_kwargs={"stopped": True})
+        await self._graph.aupdate_state(config, {"messages": [note]}, as_node="__start__")
 
     async def _save_steps(self, config: dict, steps: list[dict[str, str]]) -> None:
         """Attach the turn's trace to its answer message, so a reopened thread can show it again."""

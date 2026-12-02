@@ -83,3 +83,18 @@ def test_suggestions_do_not_group_by_date_text_columns():
     ]
     qs = suggest_questions(cols, 100)
     assert qs and not any("per order_date" in q or "by order_date" in q for q in qs)
+
+
+def test_iso_date_strings_are_typed_as_date_with_min_and_max(tmp_path):
+    f = tmp_path / "d.csv"
+    f.write_text("order_date,region\n2025-01-10,N\n2025-03-02,S\n,N\n")
+    cols = {c["name"]: c for c in summarize(f)["columns"]}
+    assert cols["order_date"]["type"] == "date"
+    assert (cols["order_date"]["min"], cols["order_date"]["max"]) == ("2025-01-10", "2025-03-02")
+    assert cols["region"]["type"] == "text"
+
+
+def test_mixed_date_like_and_other_text_stays_text(tmp_path):
+    f = tmp_path / "d.csv"
+    f.write_text("when\n2025-01-10\nsoon\n")
+    assert summarize(f)["columns"][0]["type"] == "text"

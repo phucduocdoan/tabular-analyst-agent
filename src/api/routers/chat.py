@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from loguru import logger
 from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
@@ -63,10 +66,15 @@ async def session_messages(session_id: str, req: Request) -> list[dict]:
     agent = get_or_create_agent(req, session_id)
     state = await agent.get_messages(session_id)
     return [
-        {"role": "user" if m.type == "human" else "assistant", "text": text, **_steps_field(m)}
+        {"role": "user" if m.type == "human" else "assistant", "text": text, **_steps_field(m), **_stopped_field(m)}
         for m in state
         if m.type in {"human", "ai"} and (text := message_text(m.content).strip())
     ]
+
+
+def _stopped_field(message) -> dict:
+    """A note that closes a turn the user stopped (the UI shows it as a notice, not as an answer)."""
+    return {"stopped": True} if message.type == "ai" and message.additional_kwargs.get("stopped") else {}
 
 
 def _steps_field(message) -> dict:
@@ -108,6 +116,13 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
         try:
             async for event in agent.stream(request.message, thread_id=request.session_id):
                 yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
+        except (asyncio.CancelledError, GeneratorExit):  # the client pressed Stop or went away
+            with anyio.CancelScope(shield=True):
+                try:
+                    await agent.mark_stopped(request.session_id)
+                except Exception:
+                    logger.exception("could not mark the stopped turn")
+            raise
         except Exception as exc:
             error = {"event": "error", "message": scrub_paths(str(exc))}
             yield f"data: {json.dumps(error, ensure_ascii=False)}\n\n"

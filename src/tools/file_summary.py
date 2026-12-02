@@ -5,6 +5,7 @@ The file is read the plain way (first row = header), so the panel shows what pan
 """
 from __future__ import annotations
 
+import re
 import warnings
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from tools.profiler import WorkbookProfiler
 
 PREVIEW_ROWS = 100
 _MAX_SUGGESTIONS = 3
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$")
 _ID_LIKE = ("id", "code", "zip", "phone", "year", "index", "no")
 
 
@@ -45,6 +47,9 @@ def column_type(series: pd.Series) -> str:
         return "decimal"
     if pd.api.types.is_datetime64_any_dtype(series):
         return "date"
+    values = series.dropna()
+    if len(values) and values.map(lambda v: isinstance(v, str) and bool(_ISO_DATE.match(v.strip()))).all():
+        return "date"  # CSV dates arrive as text; ISO ones sort correctly as strings
     return "text"
 
 
@@ -69,7 +74,8 @@ def column_stats(df: pd.DataFrame) -> list[dict]:
         if kind in {"integer", "decimal"} and s.notna().any():
             entry.update(min=_plain(s.min()), max=_plain(s.max()), mean=_plain(s.mean()))
         elif kind == "date" and s.notna().any():
-            entry.update(min=_plain(s.min()), max=_plain(s.max()))
+            d = s.dropna()
+            entry.update(min=_plain(d.min()), max=_plain(d.max()))
         stats.append(entry)
     return stats
 
