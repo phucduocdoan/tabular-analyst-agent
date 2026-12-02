@@ -6,7 +6,9 @@ const _fmt = typeof fmtColumn !== 'undefined' ? { fmtCell, fmtColumn } : require
 const pipeCells = l => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
 const isPipeRow = l => l.includes('|') && l.trim().length > 1;
 const isPipeSep = (l, n) => { const c = pipeCells(l); return l.includes('|') && c.length === n && c.every(x => /^:?-+:?$/.test(x)); };
-const NUM_CELL = /^[-+]?(\d[\d.,]*|[.,]\d[\d.,]*)\s*%?$/;
+// A number as printed: plain digits or comma groups of three, optional decimals. "1,2,3" and "1.2.3" are not numbers.
+const NUM_BODY = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
+const NUM_CELL = new RegExp(String.raw`^[-+]?(?:${NUM_BODY}|\.\d+)\s*%?$`);
 
 // Split an answer into text blocks and pipe tables: [{type:'text',text} | {type:'table',head,rows}].
 function parseBlocks(text) {
@@ -34,7 +36,9 @@ function displayTable(head, rows) {
 }
 
 function tableToCsv(head, rows) {
-  const q = c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
+  // a text cell that a spreadsheet would run as a formula gets a leading quote
+  const safe = c => /^[=+\-@\t\r]/.test(c) && !NUM_CELL.test(c.trim()) ? "'" + c : c;
+  const q = c => { c = safe(c); return /[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; };
   return [head, ...rows].map(r => r.map(q).join(',')).join('\n');
 }
 
@@ -44,19 +48,24 @@ function inlineParts(text) {
 }
 
 // ── Answer check: how many numbers of the answer appear in the saved pandas output ──
-const ANSWER_NUM = /(?<![\w.,-])[-+]?\d[\d,]*(?:\.\d+)?(?![\w-]|\.\d)/g;
-const OUTPUT_NUM = /-?\d[\d,]*(?:\.\d+)?/g;
+// Same boundaries on both sides: a number is not part of a word, a date, a code or a comma list.
+const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,-])[-+]?${NUM_BODY}(?![\w-]|[.,]\d)`, 'g');
+const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,]|\d-)-?${NUM_BODY}(?![\w]|[.,]\d)`, 'g');
 const toNumber = s => parseFloat(s.replace(/,/g, ''));
 const isCodeStep = s => /pandas code/i.test(s.name || '') && s.status !== 'error';
 
 function answerNumbers(text) {
   const clean = text.split('\n').map(l => l.replace(/^\s*\d+[.)]\s/, '')).join('\n');  // list numbering is not data
-  return (clean.match(ANSWER_NUM) || []).map(raw => ({ raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length }));
+  return [...clean.matchAll(ANSWER_NUM)].map(m => {
+    const raw = m[0];
+    return { raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length, pct: clean[m.index + raw.length] === '%' };
+  });
 }
 
 // null when there is nothing to check (no numbers in the answer, or no successful pandas step).
 // An answer number counts as found when the same value is in the output; a rounded one (at least one decimal)
-// also counts when some output value rounds to it. It does not say the answer is correct.
+// also counts when some output value rounds to it; a percentage also matches the fraction (53.96% vs 0.5396).
+// It does not say the answer is correct.
 function answerCheck(answerText, steps) {
   const outputs = (steps || []).filter(isCodeStep).map(s => s.content || '');
   const nums = answerNumbers(answerText);
@@ -69,9 +78,10 @@ const sameNum = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Mat
 // Where in a pandas output the answer number n ({value, decimals}) appears: [{start, end}]
 function outputMatches(text, n) {
   const out = [];
+  const close = v => sameNum(v, n.value) || (n.decimals > 0 && sameNum(+v.toFixed(n.decimals), n.value));
   for (const m of text.matchAll(OUTPUT_NUM)) {
     const v = toNumber(m[0]);
-    if (Number.isFinite(v) && (sameNum(v, n.value) || (n.decimals > 0 && sameNum(+v.toFixed(n.decimals), n.value)))) out.push({ start: m.index, end: m.index + m[0].length });
+    if (Number.isFinite(v) && (close(v) || (n.pct && close(v * 100)))) out.push({ start: m.index, end: m.index + m[0].length });
   }
   return out;
 }
@@ -81,7 +91,7 @@ function numberOf(text) {
   if (!NUM_CELL.test(t)) return null;
   const raw = t.replace('%', '').trim();
   const value = toNumber(raw);
-  return Number.isFinite(value) ? { value, decimals: (raw.split('.')[1] || '').length } : null;
+  return Number.isFinite(value) ? { value, decimals: (raw.split('.')[1] || '').length, pct: t.endsWith('%') } : null;
 }
 // text cut at the ranges: [{text, hit}]
 function splitRanges(text, ranges) {
@@ -119,13 +129,14 @@ function chartData(head, rows) {
 }
 
 const escXml = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-const fmtNum = n => _fmt.fmtCell(String(+n.toFixed(2)));
+const fmtNum = (n, dec = 2) => _fmt.fmtCell(String(+n.toFixed(dec)));
 
 function niceStep(raw) {
   const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 }
 
+const _fmtNum = fmtNum;
 function chartSvg(d) {
   const W = 640, left = 44, top = 19, base = 124, plotH = base - top;
   const lo = Math.min(0, ...d.values), hi = Math.max(0, ...d.values), span = hi - lo || 1;
@@ -134,6 +145,8 @@ function chartSvg(d) {
   const tilt = d.labels.some(l => l.length * 6.6 > slot - 6);
   const H = tilt ? 190 : 150;
   const step = niceStep(span / 3), out = [];
+  const dec = Math.min(8, Math.max(2, 1 - Math.floor(Math.log10(step))));  // small ranges need more digits than 2
+  const fmtNum = n => _fmtNum(n, dec);
   for (let t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) {
     out.push(`<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#ececE7"/><text x="${left - 8}" y="${y(t) + 4}" text-anchor="end" font-size="11.5" fill="#5f6773">${fmtNum(t)}</text>`);
   }
@@ -174,8 +187,9 @@ function highlightPython(code) {
 // ── Time, thread list, export, suggestions ───────────────────────
 function fmtDuration(ms) {
   if (ms < 100) return '<0.1 s';
-  if (ms < 60000) return (ms / 1000).toFixed(1) + ' s';
-  return Math.floor(ms / 60000) + ' m ' + Math.round((ms % 60000) / 1000) + ' s';
+  if (ms < 59950) return (ms / 1000).toFixed(1) + ' s';
+  const sec = Math.round(ms / 1000);
+  return Math.floor(sec / 60) + ' m ' + (sec % 60) + ' s';
 }
 
 // Sidebar groups by the local day of created_at (the server stores UTC without a zone suffix).
@@ -197,14 +211,16 @@ function splitMatch(text, q) {
   return [{ text: text.slice(0, i), hit: false }, { text: text.slice(i, i + q.length), hit: true }, { text: text.slice(i + q.length), hit: false }].filter(p => p.text);
 }
 
+// a code fence longer than any backtick run inside the content
+const fence = s => '`'.repeat(Math.max(3, ...(s.match(/`+/g) || []).map(r => r.length + 1)));
 function threadToMarkdown(title, messages) {
   const parts = ['# ' + title, ''];
   for (const m of messages) {
     parts.push(m.role === 'user' ? '## You' : '## Assistant', '');
     for (const s of m.steps || []) {
       parts.push('**' + s.name + '**', '');
-      if (s.input && isCodeStep({ ...s, status: 'ok' })) parts.push('```python', s.input, '```', '');
-      if (s.content && isCodeStep({ ...s, status: 'ok' })) parts.push('Output:', '', '```text', s.content, '```', '');
+      if (s.input && isCodeStep({ ...s, status: 'ok' })) { const f = fence(s.input); parts.push(f + 'python', s.input, f, ''); }
+      if (s.content && isCodeStep({ ...s, status: 'ok' })) { const f = fence(s.content); parts.push('Output:', '', f + 'text', s.content, f, ''); }
     }
     parts.push(m.text, '');
   }

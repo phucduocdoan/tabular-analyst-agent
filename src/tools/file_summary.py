@@ -9,6 +9,7 @@ import re
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from tools.profiler import WorkbookProfiler
@@ -72,7 +73,10 @@ def column_stats(df: pd.DataFrame) -> list[dict]:
             "missing": int(s.isna().sum()), "unique": int(s.nunique(dropna=True)),
         }
         if kind in {"integer", "decimal"} and s.notna().any():
-            entry.update(min=_plain(s.min()), max=_plain(s.max()), mean=_plain(s.mean()))
+            finite = s[np.isfinite(s)]  # inf would make min/max/mean unusable (null in JSON)
+            entry["nonfinite"] = int(s.notna().sum() - len(finite))
+            if len(finite):
+                entry.update(min=_plain(finite.min()), max=_plain(finite.max()), mean=_plain(finite.mean()))
         elif kind == "date" and s.notna().any():
             d = s.dropna()
             entry.update(min=_plain(d.min()), max=_plain(d.max()))

@@ -53,10 +53,14 @@ def test_summary_rejects_bad_ids_and_missing_or_escaping_files(client):
     assert client.get("/api/session/nobody/files/sales.csv/summary").status_code == 404
 
 
-def test_summary_unreadable_file_is_a_clean_422_without_paths(client, tmp_path):
+def test_summary_unreadable_file_is_a_clean_422_without_paths(client, tmp_path, monkeypatch):
+    def boom(path, sheet=None):
+        raise OSError(f"cannot read {tmp_path}/abc/data/broken.csv")
+
+    monkeypatch.setattr(sessions_mod, "summarize", boom)
     r = client.get("/api/session/abc/files/broken.csv/summary")
     assert r.status_code == 422
-    assert str(tmp_path) not in r.text
+    assert str(tmp_path) not in r.text and "cannot read" in r.text
 
 
 def test_rename_persists_in_meta(client, tmp_path):

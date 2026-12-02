@@ -117,8 +117,8 @@ def test_output_matches_finds_exact_and_rounded_values():
 
 
 def test_number_of_parses_shown_numbers_only():
-    assert _run('L.numberOf("6,440")') == {"value": 6440, "decimals": 0}
-    assert _run('L.numberOf("53.96%")') == {"value": 53.96, "decimals": 2}
+    assert _run('L.numberOf("6,440")') == {"value": 6440, "decimals": 0, "pct": False}
+    assert _run('L.numberOf("53.96%")') == {"value": 53.96, "decimals": 2, "pct": True}
     assert _run('L.numberOf("Gizmo")') is None
 
 
@@ -133,3 +133,59 @@ def test_sort_rows_numeric_aware_with_empties_last():
     assert [r[0] for r in _run(f'L.sortRows({rows}, 1, "desc", true)')] == ["d", "a", "b", "c"]
     # as text the same column sorts "10" before "9"
     assert [r[0] for r in _run(f'L.sortRows({rows}, 1, "asc", false)')][:3] == ["d", "a", "b"]
+
+
+def _hits(output: str, value: float, decimals: int = 0, pct: bool = False) -> int:
+    return _run(f"L.outputMatches({json.dumps(output)}, {{value:{value},decimals:{decimals},pct:{str(pct).lower()}}}).length")
+
+
+@pytest.mark.parametrize("output,value", [
+    ("2024-01-15", -15), ("2024-01-15", 15), ("Q4 results", 4), ("revenue_2024", 2024),
+    ("(2019,3)", 20193), ("1,2,3", 123),
+])
+def test_output_numbers_are_not_matched_inside_other_tokens(output, value):
+    assert _hits(output, value) == 0
+
+
+def test_output_numbers_still_match_plain_and_grouped_values():
+    assert _hits("East 1,234.5 units", 1234.5, 1) == 1
+    assert _hits("0  North  6440", 6440) == 1
+    assert _hits("delta -15", -15) == 1
+
+
+def test_answer_numbers_skip_comma_lists_and_read_grouped_values():
+    assert [n["raw"] for n in _run('L.answerNumbers("values 1,2,3 and 6,440")')] == ["6,440"]
+
+
+def test_percent_matches_the_fraction_in_the_output():
+    assert _hits("share 0.5396", 53.96, 2, pct=True) == 1
+    assert _hits("share 0.5396", 53.96, 2, pct=False) == 0
+    assert _run('L.numberOf("53.96%")')["pct"] is True
+
+
+def test_number_cells_are_strict():
+    assert _run('L.numberOf("1.2.3")') is None
+    assert _run('L.numberOf("1,2,3")') is None
+    assert _run('L.numberOf("1,234.50")')["value"] == 1234.5
+    assert _run('L.numberOf(".5")')["value"] == 0.5
+
+
+def test_chart_small_values_do_not_all_show_zero():
+    svg = _run('L.chartSvg({labelHeader:"a",valueHeader:"b",total:2,labels:["x","y"],values:[0.001,0.003]})')
+    assert ">0.003<" in svg and ">0.001<" in svg
+
+
+def test_csv_export_guards_formulas_and_quotes_carriage_returns():
+    out = _run('L.tableToCsv(["a","b"], [["=SUM(A1)","-5"],["+1+1","x\\ry"],["@cmd","ok"]])')
+    assert out.split("\n")[1] == "'=SUM(A1),-5"
+    assert "'+1+1" in out and '"x\ry"' in out and "'@cmd" in out
+
+
+@pytest.mark.parametrize("ms,text", [(59960, "1 m 0 s"), (119700, "2 m 0 s"), (59900, "59.9 s"), (61000, "1 m 1 s"), (50, "<0.1 s")])
+def test_duration_rounding_carries(ms, text):
+    assert _run(f"L.fmtDuration({ms})") == text
+
+
+def test_markdown_fence_is_longer_than_backticks_in_the_content():
+    md = _run('L.threadToMarkdown("t", [{role:"assistant",text:"a",steps:[{name:"Step 1: pandas code",input:"print(1)",content:"x ```` y",status:"ok"}]}])')
+    assert "`````text" in md

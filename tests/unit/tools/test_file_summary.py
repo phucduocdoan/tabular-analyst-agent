@@ -98,3 +98,10 @@ def test_mixed_date_like_and_other_text_stays_text(tmp_path):
     f = tmp_path / "d.csv"
     f.write_text("when\n2025-01-10\nsoon\n")
     assert summarize(f)["columns"][0]["type"] == "text"
+
+
+def test_infinite_values_are_counted_and_left_out_of_min_max_mean(tmp_path):
+    f = tmp_path / "i.csv"
+    f.write_text("v\n1\n3\ninf\n")
+    col = summarize(f)["columns"][0]
+    assert col["nonfinite"] == 1 and (col["min"], col["max"], col["mean"]) == (1.0, 3.0, 2.0)

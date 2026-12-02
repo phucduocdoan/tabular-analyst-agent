@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -120,7 +121,9 @@ async def rename_session(session_id: str, body: RenameRequest) -> dict:
         raise HTTPException(404, "Session not found")
     meta = json.loads(meta_file.read_text(encoding="utf-8"))
     meta["title"] = title
-    meta_file.write_text(json.dumps(meta, ensure_ascii=False))
+    tmp = meta_file.with_name(meta_file.name + ".tmp")  # replace atomically: a crash mid-write must not leave a broken meta.json
+    tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, meta_file)
     return {"title": title}
 
 
