@@ -177,6 +177,7 @@ class TabularAgent(BaseAgent):
         loop = asyncio.get_event_loop()
         deadline = loop.time() + timeout
         events = self._graph.astream_events(inputs, config, version="v2")
+        streamed: set[str] = set()  # nodes whose answer already went out token by token
         try:
             while True:
                 remaining = deadline - loop.time()
@@ -201,7 +202,10 @@ class TabularAgent(BaseAgent):
                         yield {"event": "node_start", "node": source}
                 elif kind == "on_chain_end":
                     output = event["data"].get("output")
-                    if source in {"direct_answer", "no_files", "solve"}:
+                    # format_answer streams its own tokens; only a fallback answer (model failed) arrives here
+                    if source in {"direct_answer", "no_files", "solve"} or (
+                        source == "format_answer" and source not in streamed
+                    ):
                         text = _output_message_text(output)
                         if text:
                             yield {"event": "token", "text": text, "source": source}
@@ -214,10 +218,12 @@ class TabularAgent(BaseAgent):
                     chunk = event["data"]["chunk"]
                     content = chunk.content
                     if isinstance(content, str) and content:
+                        streamed.add(source)
                         yield {"event": "token", "text": content, "source": source}
                     elif isinstance(content, list):
                         for block in content:
                             if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
+                                streamed.add(source)
                                 yield {"event": "token", "text": block["text"], "source": source}
                 elif kind == "on_custom_event" and event.get("name") in {"step_start", "step_result"}:
                     yield {"event": event["name"], **event["data"]}
