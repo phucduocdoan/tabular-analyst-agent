@@ -191,3 +191,13 @@ tr:last-child td{border-bottom:0}
 .pop h4{font-size:13px;font-weight:600;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pop dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px}
 .pop dt{color:var(--mute)}.pop dd{text-align:right;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv thead th .sa{display:inline-block;width:12px;color:var(--acc);font-weight:700}
+.pv th.r .sa{order:0}
+.sinfo{border:0;background:none;color:#98a0ab;padding:0 0 0 4px;cursor:pointer;vertical-align:middle;line-height:1}
+.sinfo:hover{color:var(--acc)}
+.trysample{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-top:12px}
+.trysample:hover{background:var(--side)}
+.trysample:disabled{opacity:.6;cursor:default}
+.numlink{cursor:pointer;border-radius:3px;text-decoration:underline dotted var(--acc);text-underline-offset:3px}
+.numlink:hover,.numlink:focus-visible{background:#e6edfb;outline:none}
+mark.hit{background:#ffe38a;color:inherit;border-radius:2px;padding:0 1px}

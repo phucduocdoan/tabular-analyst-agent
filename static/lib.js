@@ -61,10 +61,45 @@ function answerCheck(answerText, steps) {
   const outputs = (steps || []).filter(isCodeStep).map(s => s.content || '');
   const nums = answerNumbers(answerText);
   if (!outputs.length || !nums.length) return null;
-  const found = outputs.flatMap(o => (o.match(OUTPUT_NUM) || []).map(toNumber)).filter(Number.isFinite);
-  const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-  const hit = n => found.some(v => same(v, n.value) || (n.decimals > 0 && same(+v.toFixed(n.decimals), n.value)));
+  const hit = n => outputs.some(o => outputMatches(o, n).length > 0);
   return { matched: nums.filter(hit).length, total: nums.length };
+}
+
+const sameNum = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+// Where in a pandas output the answer number n ({value, decimals}) appears: [{start, end}]
+function outputMatches(text, n) {
+  const out = [];
+  for (const m of text.matchAll(OUTPUT_NUM)) {
+    const v = toNumber(m[0]);
+    if (Number.isFinite(v) && (sameNum(v, n.value) || (n.decimals > 0 && sameNum(+v.toFixed(n.decimals), n.value)))) out.push({ start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+// A shown answer number ("6,440", "53.96%") as {value, decimals}; null when the text is not one number
+function numberOf(text) {
+  const t = text.trim();
+  if (!NUM_CELL.test(t)) return null;
+  const raw = t.replace('%', '').trim();
+  const value = toNumber(raw);
+  return Number.isFinite(value) ? { value, decimals: (raw.split('.')[1] || '').length } : null;
+}
+// text cut at the ranges: [{text, hit}]
+function splitRanges(text, ranges) {
+  const out = []; let at = 0;
+  for (const r of ranges) { if (r.start > at) out.push({ text: text.slice(at, r.start), hit: false }); out.push({ text: text.slice(r.start, r.end), hit: true }); at = r.end; }
+  if (at < text.length) out.push({ text: text.slice(at), hit: false });
+  return out;
+}
+// Sorted copy of preview rows by column k. Numeric columns compare as numbers; empty cells always go last.
+function sortRows(rows, k, dir, numeric) {
+  const sign = dir === 'desc' ? -1 : 1;
+  const key = r => numeric ? toNumber(String(r[k]).replace(/,/g, '')) : String(r[k]).toLowerCase();
+  const empty = r => String(r[k]).trim() === '' || (numeric && !Number.isFinite(key(r)));
+  return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => {
+    if (empty(a) || empty(b)) return empty(a) === empty(b) ? i - j : empty(a) ? 1 : -1;
+    const ka = key(a), kb = key(b);
+    return (ka < kb ? -sign : ka > kb ? sign : 0) || i - j;
+  }).map(x => x[0]);
 }
 
 // ── Chart from a result table ────────────────────────────────────
@@ -202,4 +237,4 @@ function followups(ctx) {
 
 const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 
-if (typeof module !== 'undefined') module.exports = { parseBlocks, displayTable, tableToCsv, inlineParts, answerNumbers, answerCheck, chartData, chartSvg, highlightPython, fmtDuration, groupThreads, splitMatch, threadToMarkdown, followups, fmtBytes, escXml };
+if (typeof module !== 'undefined') module.exports = { parseBlocks, displayTable, tableToCsv, inlineParts, answerNumbers, answerCheck, chartData, chartSvg, highlightPython, fmtDuration, groupThreads, splitMatch, threadToMarkdown, followups, fmtBytes, escXml, outputMatches, numberOf, splitRanges, sortRows };

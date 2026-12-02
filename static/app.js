@@ -29,6 +29,7 @@ const ICONS = {
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   msg: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
 };
 function ic(name, size = 18, cls = '') {
@@ -325,17 +326,41 @@ async function renderPanel() {
   if (panelStale(token, file, sheet)) return;
   const wrap = h('div', { class: 'pvwrap' });
   const pv = h('div', { class: 'pv' });
-  const thead = h('tr', {}, h('th', { class: 'idx' }), sm.columns.map((c, i) => h('th', { class: c.type === 'integer' || c.type === 'decimal' ? 'r' : '', title: 'Show stats for ' + c.name, tabindex: '0', 'data-col': i }, c.name, h('small', {}, c.type))));
-  const tbody = sm.preview.map((r, i) => h('tr', {}, h('td', { class: 'idx' }, String(i + 1)), sm.columns.map((c, k) => h('td', { class: c.type === 'integer' || c.type === 'decimal' ? 'r' : '', title: r[k] }, r[k]))));
-  pv.append(h('table', {}, h('thead', {}, thead), h('tbody', {}, tbody)));
-  pv.querySelector('thead').addEventListener('click', e => { const th = e.target.closest('th[data-col]'); if (th) showPop(wrap, th, sm.columns[+th.dataset.col]); });
-  pv.querySelector('thead').addEventListener('keydown', e => { const th = e.target.closest('th[data-col]'); if (th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showPop(wrap, th, sm.columns[+th.dataset.col]); } });
+  const isNum = c => c.type === 'integer' || c.type === 'decimal';
+  let sort = null;  // {col, dir}: client side, on the preview rows only
+  const thead = h('tr', {}, h('th', { class: 'idx' }), sm.columns.map((c, i) => h('th', { class: isNum(c) ? 'r' : '', title: 'Sort by ' + c.name, tabindex: '0', 'data-col': i, 'aria-sort': 'none' },
+    h('span', { class: 'sa' }), c.name, h('button', { class: 'sinfo', title: 'Show stats for ' + c.name, 'aria-label': 'Show stats for ' + c.name }, ic('info', 13)), h('small', {}, c.type))));
+  const tbody = h('tbody');
+  const paintRows = () => {
+    const rows = sort ? sortRows(sm.preview, sort.col, sort.dir, isNum(sm.columns[sort.col])) : sm.preview;
+    tbody.replaceChildren(...rows.map((r, i) => h('tr', {}, h('td', { class: 'idx' }, String(i + 1)), sm.columns.map((c, k) => h('td', { class: isNum(c) ? 'r' : '', title: r[k] }, r[k])))));
+    thead.querySelectorAll('th[data-col]').forEach(th => {
+      const on = sort && sort.col === +th.dataset.col;
+      th.setAttribute('aria-sort', on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+      th.querySelector('.sa').textContent = on ? (sort.dir === 'asc' ? '↑' : '↓') : '';
+    });
+  };
+  const toggleSort = th => {
+    const col = +th.dataset.col;
+    sort = !sort || sort.col !== col ? { col, dir: 'asc' } : sort.dir === 'asc' ? { col, dir: 'desc' } : null;
+    closePop(); paintRows();
+  };
+  paintRows();
+  pv.append(h('table', {}, h('thead', {}, thead), tbody));
+  pv.querySelector('thead').addEventListener('click', e => {
+    const th = e.target.closest('th[data-col]'); if (!th) return;
+    if (e.target.closest('.sinfo')) showPop(wrap, th, sm.columns[+th.dataset.col]); else toggleSort(th);
+  });
+  pv.querySelector('thead').addEventListener('keydown', e => {
+    const th = e.target.closest('th[data-col]');
+    if (th && !e.target.closest('.sinfo') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleSort(th); }
+  });
   wrap.append(pv);
   const shown = sm.preview.length;
   el.replaceChildren(...[panelHead(file, sm),
     sm.sheets.length > 1 ? h('div', { class: 'tabs', role: 'tablist' }, sm.sheets.map(n => h('button', { class: 'tab' + (n === sm.sheet ? ' on' : ''), role: 'tab', 'aria-selected': String(n === sm.sheet), onclick: () => { panel.sheet = n; renderPanel(); } }, n))) : null,
     wrap,
-    h('div', { class: 'pf' }, h('span', {}, shown < sm.rows ? 'Showing first ' + shown.toLocaleString('en-US') + ' of ' + sm.rows.toLocaleString('en-US') + ' rows' : 'Showing all ' + sm.rows.toLocaleString('en-US') + ' rows'), h('span', {}, 'Click a column name for its stats'))].filter(Boolean));
+    h('div', { class: 'pf' }, h('span', {}, shown < sm.rows ? 'Showing first ' + shown.toLocaleString('en-US') + ' of ' + sm.rows.toLocaleString('en-US') + ' rows' : 'Showing all ' + sm.rows.toLocaleString('en-US') + ' rows'), h('span', {}, 'Click a column name to sort · ⓘ for stats'))].filter(Boolean));
 }
 const panelStale = (token, file, sheet) => token !== switchToken || !panel.open || panel.file !== file || panel.sheet !== sheet;
 function panelHead(file, sm) {
@@ -400,7 +425,7 @@ function buildStep(step) {
       copy.onclick = () => copyText(step.input, copy);
       el.append(h('div', { class: 'codewrap' }, h('div', { class: 'codebar' }, h('span', {}, code ? 'python (pandas)' : 'input'), h('span', { class: 'grow' }), copy), pre));
     }
-    if (step.content) el.append(h('div', { class: 'outlbl' }, step.status === 'error' ? 'Error' : 'Output'), h('pre', { class: 'out' }, step.content));
+    if (step.content) el.append(h('div', { class: 'outlbl' }, step.status === 'error' ? 'Error' : 'Output'), h('pre', { class: 'out' }, step.hl && step.hl.length ? splitRanges(step.content, step.hl).map(p => p.hit ? h('mark', { class: 'hit' }, p.text) : p.text) : step.content));
   }
   return el;
 }
@@ -418,17 +443,25 @@ function collapseSteps(t) {
     t.steps.length + (t.steps.length === 1 ? ' step' : ' steps') + (t.total != null ? ' · ' + fmtDuration(t.total) : '') + (err ? ' · includes a retry' : '') + ' · computed with pandas', ic('chevron', 15, 'chev'));
   line.onclick = () => { list.hidden = !list.hidden; line.classList.toggle('open', !list.hidden); line.setAttribute('aria-expanded', String(!list.hidden)); };
   t.stepsBox.append(line, list);
+  t.expandSteps = () => { if (list.hidden) line.click(); };
 }
 
-function renderInline(p, text) { for (const part of inlineParts(text)) p.append(part.bold ? h('b', { class: 'num' }, part.text) : part.text); }
+// link(text) returns a click handler when the number is in a pandas output, else null
+function numNode(tag, props, text, link) {
+  const go = link && link(text);
+  if (!go) return h(tag, props, text);
+  return h(tag, { ...props, class: (props.class ? props.class + ' ' : '') + 'numlink', tabindex: '0', role: 'button', title: 'Show this number in the pandas output',
+    onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } }, text);
+}
+function renderInline(p, text, link) { for (const part of inlineParts(text)) p.append(part.bold ? numNode('b', { class: 'num' }, part.text, link) : part.text); }
 // final=false while the text is still being revealed: no buttons yet
-function renderAnswer(el, text, final) {
+function renderAnswer(el, text, final, link) {
   el.replaceChildren();
   for (const b of parseBlocks(text)) {
-    if (b.type === 'text') { for (const para of b.text.split(/\n{2,}/)) { const p = h('p'); renderInline(p, para); el.append(p); } continue; }
+    if (b.type === 'text') { for (const para of b.text.split(/\n{2,}/)) { const p = h('p'); renderInline(p, para, link); el.append(p); } continue; }
     const d = displayTable(b.head, b.rows);
     const table = h('table', {}, h('thead', {}, h('tr', {}, b.head.map((c, k) => h('th', { class: d.numeric[k] ? 'r' : '' }, c)))),
-      h('tbody', {}, d.cells.map(r => h('tr', {}, r.map((c, k) => h('td', { class: d.numeric[k] ? 'r' : '' }, c))))));
+      h('tbody', {}, d.cells.map(r => h('tr', {}, r.map((c, k) => numNode('td', { class: d.numeric[k] ? 'r' : '' }, c, d.numeric[k] ? link : null))))));
     const bar = h('div', { class: 'cardh' }, h('span', { class: 'grow' }, b.rows.length + (b.rows.length === 1 ? ' row' : ' rows')));
     const card = h('div', { class: 'card' }, bar, h('div', { class: 'tscroll' }, table));
     if (final) {
@@ -457,8 +490,8 @@ function renderAnswer(el, text, final) {
 
 // Footer of a finished answer: check badge, copy, regenerate, follow-ups
 async function finishTurn(t, { last, stopped }) {
-  renderAnswer(t.ans, t.text, true);
   collapseSteps(t);
+  renderAnswer(t.ans, t.text, true, numberLink(t));
   t.foot.replaceChildren();
   if (!t.text) return;
   const chk = stopped ? null : answerCheck(t.text, t.steps);
@@ -480,6 +513,26 @@ async function finishTurn(t, { last, stopped }) {
     const qs = followups({ columns: fsm ? fsm.columns : [], head: first && first.head, rows: first && first.rows, question: t.question });
     if (qs.length) t.foot.append(h('div', { class: 'follow' }, h('div', { class: 'lbl' }, 'Follow-up'), h('div', { class: 'chips' }, qs.map(q => h('button', { class: 'chip', onclick: () => send(q) }, q)))));
   }
+}
+// Click an answer number: open the steps and mark the same value in the pandas output
+function numberLink(t) {
+  const codeSteps = () => t.steps.filter(isCodeStep);
+  return text => {
+    const n = numberOf(text);
+    if (!n || !codeSteps().some(s => outputMatches(s.content || '', n).length)) return null;
+    return () => {
+      t.expandSteps();
+      let first = null;
+      for (const s of t.steps) {
+        s.hl = isCodeStep(s) ? outputMatches(s.content || '', n) : [];
+        if (s.hl.length) s.open = true;
+        paintStep(s);
+        first = first || (s.hl.length ? s.el : null);
+      }
+      const mark = first && first.querySelector('mark.hit');
+      if (mark) mark.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+  };
 }
 async function followupSource() {
   const f = files[0]; if (!f) return null;
@@ -600,7 +653,22 @@ function renderEmpty() {
     h('p', { class: 'sub' }, 'Attach a CSV or Excel file, then ask in plain English.'),
     h('div', { class: 'samples' }, h('div', { class: 'lbl' }, 'Try a sample question once a file is attached'),
       samples.map(q => h('button', { class: 'sq', onclick: () => setInput(q) }, ic('msg', 16), q))),
+    h('button', { class: 'trysample', onclick: trySample }, ic('table', 16), 'Try sample data'),
     h('div', { class: 'dropnote' }, ic('upload', 16), 'Or drop a .csv, .xlsx or .xls file anywhere on this page')));
+}
+// Uploads the bundled synthetic CSV (static/sample_sales.csv) and puts a suggested question in the box
+async function trySample() {
+  const btn = document.querySelector('.trysample'); if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/static/sample_sales.csv');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    await ensureSession();
+    const token = switchToken;
+    await uploadOne(new File([await r.blob()], 'sample_sales.csv', { type: 'text/csv' }));
+    if (token !== switchToken || !sid) return;
+    const sm = await getSummary(sid, 'sample_sales.csv').catch(() => null);
+    if (sm && sm.suggestions[0]) setInput(sm.suggestions[0]);
+  } catch (e) { clearEmpty(); notice('Could not load the sample data: ' + e.message, true); }
 }
 function newChat() {
   switchToken++; sid = null; historyLoading = false; resetView(); renderEmpty(); renderThreads(); renderHeader(); syncComposer(); setInput('');

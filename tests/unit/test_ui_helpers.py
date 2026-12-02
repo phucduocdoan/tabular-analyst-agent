@@ -107,3 +107,29 @@ def test_followups_skip_date_columns_as_categories():
     ctx = '{columns:[{name:"order_date",type:"text",unique:20},{name:"region",type:"text",unique:4},{name:"units",type:"integer",unique:50}],rows:100}'
     qs = _run(f"L.followups({ctx})")
     assert qs and not any("per order_date" in q or "by order_date" in q for q in qs)
+
+
+def test_output_matches_finds_exact_and_rounded_values():
+    out = "share 53.9573\nunits 1,234\nunits 12340"
+    assert _run(f'L.outputMatches({json.dumps(out)}, {{value: 1234, decimals: 0}})') == [{"start": 20, "end": 25}]
+    assert _run(f'L.outputMatches({json.dumps(out)}, {{value: 53.96, decimals: 2}})') == [{"start": 6, "end": 13}]
+    assert _run(f'L.outputMatches({json.dumps(out)}, {{value: 99, decimals: 0}})') == []
+
+
+def test_number_of_parses_shown_numbers_only():
+    assert _run('L.numberOf("6,440")') == {"value": 6440, "decimals": 0}
+    assert _run('L.numberOf("53.96%")') == {"value": 53.96, "decimals": 2}
+    assert _run('L.numberOf("Gizmo")') is None
+
+
+def test_split_ranges():
+    assert _run('L.splitRanges("ab12cd", [{start: 2, end: 4}])') == [
+        {"text": "ab", "hit": False}, {"text": "12", "hit": True}, {"text": "cd", "hit": False}]
+
+
+def test_sort_rows_numeric_aware_with_empties_last():
+    rows = '[["a","10"],["b","9"],["c",""],["d","1,200"]]'
+    assert [r[0] for r in _run(f'L.sortRows({rows}, 1, "asc", true)')] == ["b", "a", "d", "c"]
+    assert [r[0] for r in _run(f'L.sortRows({rows}, 1, "desc", true)')] == ["d", "a", "b", "c"]
+    # as text the same column sorts "10" before "9"
+    assert [r[0] for r in _run(f'L.sortRows({rows}, 1, "asc", false)')][:3] == ["d", "a", "b"]
