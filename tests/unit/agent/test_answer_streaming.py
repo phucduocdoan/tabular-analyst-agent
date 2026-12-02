@@ -51,3 +51,46 @@ def test_fallback_answer_is_sent_once_when_the_model_fails():
     out = _stream(_FailingModel())
     tokens = [e["text"] for e in out if e["event"] == "token"]
     assert tokens == ["6440"]
+
+
+def _fake_stream_then_fail(pieces):
+    """A chat model whose stream yields pieces and then raises (used through ainvoke -> astream)."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk, ChatResult
+
+    class M(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "fake"
+
+        def _generate(self, *a, **k):
+            raise RuntimeError("no sync")
+
+        async def _astream(self, *a, **k):
+            for p in pieces:
+                yield ChatGenerationChunk(message=AIMessageChunk(content=p))
+            raise RuntimeError("model died")
+
+        async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+            raise RuntimeError("use stream")
+
+    return M()
+
+
+def test_replace_frame_when_the_model_streams_then_raises():
+    out = _stream(_fake_stream_then_fail(["Gizmo leads ", "with"]))
+    tokens = "".join(e["text"] for e in out if e["event"] == "token")
+    replaces = [e["text"] for e in out if e["event"] == "replace"]
+    assert tokens.startswith("Gizmo leads")  # the live text was cut
+    assert replaces == ["6440"]  # and the UI is told what was saved
+
+
+def test_replace_frame_when_the_model_streams_only_whitespace():
+    out = _stream(_fake_stream_then_fail(["  ", "\n"]))
+    assert [e["text"] for e in out if e["event"] == "replace"] == ["6440"]
+
+
+def test_no_replace_frame_when_streamed_text_is_the_saved_answer():
+    out = _stream(GenericFakeChatModel(messages=iter([AIMessage(content=ANSWER)])))
+    assert not [e for e in out if e["event"] == "replace"]

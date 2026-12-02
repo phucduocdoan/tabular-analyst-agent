@@ -21,6 +21,12 @@ def test_info_reports_gemini_model_and_execution(monkeypatch):
     assert _info() == {"model": "gemini-x", "execution": "docker"}
 
 
+def test_info_does_not_leak_a_local_model_path(monkeypatch):
+    monkeypatch.setattr(settings, "llm_backend", "vllm")
+    monkeypatch.setattr(settings, "vllm_model", "/home/someone/models/qwen")
+    assert "/home/someone" not in _info()["model"]
+
+
 def test_info_reports_vllm_model(monkeypatch):
     monkeypatch.setattr(settings, "llm_backend", "vllm")
     monkeypatch.setattr(settings, "vllm_model", "Qwen/Test")

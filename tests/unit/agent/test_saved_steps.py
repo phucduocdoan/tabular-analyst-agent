@@ -55,6 +55,7 @@ def test_steps_are_saved_with_the_answer_and_returned_scrubbed(tmp_path, monkeyp
     app.include_router(chat_mod.router)
     app.state.agents = {"sess1": agent}
     history = TestClient(app).get("/api/session/sess1/messages").json()
+    assert len(history) == 2
     assert history[0] == {"role": "user", "text": "Total?"}
     assert history[1]["text"] == "Gizmo: 6,440"
     [step] = history[1]["steps"]

@@ -44,11 +44,11 @@ def _ui_event(event: dict) -> dict:
     """
     kind = event.get("event")
     if kind == "step_start":
-        return {"event": "tool_start", "id": event["id"], "name": event["title"], "input": event["content"]}
+        return {"event": "tool_start", "id": event["id"], "name": event["title"], "input": scrub_paths(event["content"])}
     if kind == "step_result":
         return {
             "event": "tool_result", "id": event["id"], "name": event["title"],
-            "content": event["content"], "status": event["status"],
+            "content": scrub_paths(event["content"]), "status": event["status"],
         }
     return event
 

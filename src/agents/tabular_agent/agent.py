@@ -179,6 +179,7 @@ class TabularAgent(BaseAgent):
         events = self._graph.astream_events(inputs, config, version="v2")
         steps: dict[str, dict[str, str]] = {}  # this turn's trace, saved with the answer message
         streamed: set[str] = set()  # nodes whose answer already went out token by token
+        answer_text: list[str] = []  # what format_answer streamed, to catch a fallback that replaced it
         try:
             while True:
                 remaining = deadline - loop.time()
@@ -210,6 +211,12 @@ class TabularAgent(BaseAgent):
                         text = _output_message_text(output)
                         if text:
                             yield {"event": "token", "text": text, "source": source}
+                    elif source == "format_answer":
+                        # the model streamed, then failed or sent only blanks: the saved answer is the fallback,
+                        # so tell the UI to swap what it already showed for it
+                        final = _output_message_text(output).strip()
+                        if final and final != "".join(answer_text).strip():
+                            yield {"event": "replace", "text": final, "source": source}
                     if debug_enabled and source in {"orchestrate", "plan_query", "retrieval", "verify_coverage", "solve"}:
                         if isinstance(output, dict) and output.get("debug"):
                             yield {"event": "debug", "node": source, "debug": output["debug"]}
@@ -220,11 +227,13 @@ class TabularAgent(BaseAgent):
                     content = chunk.content
                     if isinstance(content, str) and content:
                         streamed.add(source)
+                        answer_text.append(content)
                         yield {"event": "token", "text": content, "source": source}
                     elif isinstance(content, list):
                         for block in content:
                             if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
                                 streamed.add(source)
+                                answer_text.append(block["text"])
                                 yield {"event": "token", "text": block["text"], "source": source}
                 elif kind == "on_custom_event" and event.get("name") in {"step_start", "step_result"}:
                     data = event["data"]
@@ -258,7 +267,10 @@ class TabularAgent(BaseAgent):
         finally:
             await events.aclose()
 
-        await self._save_steps(config, list(steps.values()))
+        try:
+            await self._save_steps(config, list(steps.values()))
+        except Exception:  # the answer is already out; a lost trace must not turn it into an error
+            logger.exception("could not save the steps of this turn")
         yield {"event": "done"}
 
     async def _save_steps(self, config: dict, steps: list[dict[str, str]]) -> None:

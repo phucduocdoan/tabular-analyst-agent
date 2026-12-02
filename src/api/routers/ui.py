@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
+from agents.tabular_agent.utils import scrub_paths
 from config import settings
 
 router = APIRouter()
@@ -17,4 +18,4 @@ async def index() -> FileResponse:
 async def info() -> dict[str, str]:
     """The backend this server is configured with, for the UI subtitle."""
     model = settings.vllm_model if settings.llm_backend == "vllm" else settings.gemini_model
-    return {"model": model, "execution": settings.execution_backend}
+    return {"model": scrub_paths(model), "execution": settings.execution_backend}

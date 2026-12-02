@@ -62,6 +62,9 @@ async def openai_stream(
             text = ev.get("text") or ""
             if text:
                 yield _sse(_chunk(model, req_id, {"content": text}))
+        elif kind == "replace":
+            # the streamed answer was cut short and the saved one differs: a stream cannot take text back
+            yield _sse(_chunk(model, req_id, {"content": "\n\n[Corrected answer] " + (ev.get("text") or "")}))
         elif kind == "tool_start":
             call_id = ev.get("id") or f"call_{uuid.uuid4().hex[:8]}"
             if call_id not in tool_call_index:
@@ -92,6 +95,8 @@ async def build_openai_response(
             text = ev.get("text") or ""
             if text:
                 parts.append(text)
+        elif kind == "replace" and ev.get("text"):
+            parts[:] = [ev["text"]]
         elif kind == "tool_start":
             call_id = ev.get("id") or f"call_{uuid.uuid4().hex[:8]}"
             if call_id in seen_ids:
