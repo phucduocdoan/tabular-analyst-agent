@@ -77,3 +77,26 @@ def test_turn_without_steps_saves_nothing_extra(tmp_path, monkeypatch):
 
     messages = asyncio.run(ask())
     assert messages[-1].additional_kwargs == {}
+
+
+def test_live_step_frames_are_scrubbed_like_saved_ones():
+    live = chat_mod._ui_event({"event": "step_start", "id": "1", "title": "Step 1: pandas code",
+                               "content": "pd.read_csv('/home/x/proj/workspaces/abc/data/s.csv')"})
+    assert "/home/x" not in live["input"] and "<workspace>/data/s.csv" in live["input"]
+    result = chat_mod._ui_event({"event": "step_result", "id": "1", "title": "t", "content": "/home/x/proj/workspaces/abc/data/s.csv", "status": "ok"})
+    assert "/home/x" not in result["content"]
+
+
+def test_failed_step_saving_does_not_turn_the_answer_into_an_error(tmp_path, monkeypatch):
+    agent = _agent(MemorySaver(), _answer)
+
+    async def boom(*_a):
+        raise RuntimeError("checkpoint write failed")
+
+    monkeypatch.setattr(agent, "_save_steps", boom)
+
+    async def ask():
+        return [e async for e in agent.stream("Total?", thread_id="t2")]
+
+    out = asyncio.run(ask())
+    assert out[-1] == {"event": "done"} and not any(e["event"] == "error" for e in out)
