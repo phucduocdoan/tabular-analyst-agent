@@ -78,7 +78,7 @@ let historyLoading = false;
 let threads = [], query = '';
 let files = [];               // files of the current thread: {filename, size, status, error, summary}
 let uploading = 0, indexWait = null;
-let abortCtl = null;          // aborts the running stream of the current thread
+const aborts = new Map();    // thread id -> AbortController of its running stream (Stop aborts the current thread's)
 const panel = { open: false, file: null, sheet: null };
 const summaryCache = new Map();
 
@@ -110,7 +110,7 @@ function setSide(open) { $('#side').hidden = !open; $('#openSide').hidden = open
 $('#newChat').onclick = newChat;
 $('#attach').onclick = () => $('#file').click();
 $('#file').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
-stopBtn.onclick = () => abortCtl && abortCtl.abort();
+stopBtn.onclick = () => { const c = sid && aborts.get(sid); if (c) c.abort(); };
 $('#search').addEventListener('input', e => { query = e.target.value.trim(); renderThreads(); });
 
 // ── Thread list ──────────────────────────────────────────────────
@@ -119,7 +119,9 @@ async function loadThreads() {
   try { threads = await api('/api/sessions'); } catch (_) { return; }
   renderThreads(); renderHeader();
 }
+let renaming = false;  // a rename box is open: re-rendering the list would destroy it
 function renderThreads() {
+  if (renaming) return;
   const list = $('#tlist'); list.replaceChildren();
   const shown = query ? threads.filter(t => titleOf(t).toLowerCase().includes(query.toLowerCase())) : threads;
   $('#searchCount').textContent = query ? shown.length + (shown.length === 1 ? ' match' : ' matches') : '';
@@ -131,7 +133,7 @@ function renderThreads() {
 }
 function threadItem(t) {
   const wrap = h('div', { class: 'titem' });
-  const more = h('button', { class: 'more', 'aria-label': 'Thread options', 'aria-haspopup': 'menu' }, ic('more', 18));
+  const more = h('button', { class: 'more', 'aria-label': 'Thread options', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, ic('more', 18));
   const title = h('span', { class: 't' }, splitMatch(titleOf(t), query).map(p => p.hit ? h('mark', {}, p.text) : p.text));
   const row = h('div', { class: 'thread' + (t.session_id === sid ? ' act' : ''), tabindex: '0', role: 'button', title: titleOf(t),
     onclick: () => switchSession(t.session_id),
@@ -140,12 +142,18 @@ function threadItem(t) {
   wrap.append(row);
   return wrap;
 }
-function closeMenu() { document.querySelectorAll('.menu').forEach(m => m.remove()); document.querySelectorAll('.more.open').forEach(b => b.classList.remove('open')); }
+let menuTrigger = null, popTrigger = null;  // where Escape returns focus to
+function closeMenu() { document.querySelectorAll('.menu').forEach(m => m.remove()); document.querySelectorAll('.more.open').forEach(b => { b.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); }); }
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenu(); if (!e.target.closest('.pop') && !e.target.closest('.pv thead')) closePop(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closePop(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const back = document.querySelector('.menu') ? menuTrigger : document.querySelector('.pop') ? popTrigger : null;
+  closeMenu(); closePop();
+  if (back && back.isConnected) back.focus();
+});
 function openMenu(wrap, btn, t) {
   const was = wrap.querySelector('.menu'); closeMenu(); if (was) return;
-  btn.classList.add('open');
+  btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); menuTrigger = btn;
   let armed = false;
   const del = h('button', { class: 'mi del', role: 'menuitem' }, ic('trash', 16), 'Delete');
   del.onclick = async e => {
@@ -164,15 +172,15 @@ function startRename(wrap, t) {
   const row = wrap.querySelector('.thread');
   const inp = h('input', { value: titleOf(t), maxlength: '80', 'aria-label': 'Thread name' });
   const box = h('div', { class: 'rename' }, inp);
-  let done = false;
+  let done = false; renaming = true;
   const finish = async save => {
     if (done) return; done = true;
     const v = inp.value.trim().replace(/\s+/g, ' ');
     if (save && v && v !== titleOf(t)) {
-      try { const r = await api('/api/session/' + t.session_id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: v }) }); t.title = r.title; }
+      try { const r = await api('/api/session/' + t.session_id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: v }) }); const cur = threads.find(x => x.session_id === t.session_id); if (cur) cur.title = r.title; }
       catch (err) { alert('Rename failed: ' + err.message); }
     }
-    renderThreads(); renderHeader();
+    renaming = false; renderThreads(); renderHeader();
   };
   inp.onkeydown = e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
   inp.onblur = () => finish(true);
@@ -239,7 +247,7 @@ function watchIndexing() {
 }
 async function uploadFiles(list) {
   for (const f of list) {
-    if (!/\.(csv|xlsx?|CSV|XLSX?)$/.test(f.name)) { clearEmpty(); notice(f.name + ': only CSV, XLS and XLSX files are supported.', true); continue; }
+    if (!/\.(csv|xlsx)$/i.test(f.name)) { clearEmpty(); notice(f.name + ': only CSV and XLSX files are supported.', true); continue; }
     await uploadOne(f);
   }
 }
@@ -256,7 +264,8 @@ async function uploadOne(file) {
     bub.querySelector('small').textContent = fmtBytes(j.size);
     const rec = { filename: j.filename, status: 'pending', size: j.size, summary: null };
     files = files.filter(x => x.filename !== j.filename).concat(rec);
-    summaryCache.delete(s + '|' + j.filename + '|');
+    for (const k of [...summaryCache.keys()]) if (k.startsWith(s + '|' + j.filename + '|')) summaryCache.delete(k);
+    if (panel.open && panel.file === j.filename) { panel.sheet = null; renderPanel(); }
     watchIndexing.started = 0; indexWait = null;
     renderHeader(); watchIndexing(); loadThreads();
     await showSummary(s, token, rec);
@@ -329,7 +338,7 @@ async function renderPanel() {
   const isNum = c => c.type === 'integer' || c.type === 'decimal';
   let sort = null;  // {col, dir}: client side, on the preview rows only
   const thead = h('tr', {}, h('th', { class: 'idx' }), sm.columns.map((c, i) => h('th', { class: isNum(c) ? 'r' : '', title: 'Sort by ' + c.name, tabindex: '0', 'data-col': i, 'aria-sort': 'none' },
-    h('span', { class: 'sa' }), c.name, h('button', { class: 'sinfo', title: 'Show stats for ' + c.name, 'aria-label': 'Show stats for ' + c.name }, ic('info', 13)), h('small', {}, c.type))));
+    h('span', { class: 'sa' }), c.name, h('button', { class: 'sinfo', title: 'Show stats for ' + c.name, 'aria-label': 'Show stats for ' + c.name, 'aria-expanded': 'false', 'aria-haspopup': 'dialog' }, ic('info', 13)), h('small', {}, c.type))));
   const tbody = h('tbody');
   const paintRows = () => {
     const rows = sort ? sortRows(sm.preview, sort.col, sort.dir, isNum(sm.columns[sort.col])) : sm.preview;
@@ -349,7 +358,7 @@ async function renderPanel() {
   pv.append(h('table', {}, h('thead', {}, thead), tbody));
   pv.querySelector('thead').addEventListener('click', e => {
     const th = e.target.closest('th[data-col]'); if (!th) return;
-    if (e.target.closest('.sinfo')) showPop(wrap, th, sm.columns[+th.dataset.col]); else toggleSort(th);
+    if (e.target.closest('.sinfo')) showPop(wrap, th, sm.columns[+th.dataset.col], e.target.closest('.sinfo')); else toggleSort(th);
   });
   pv.querySelector('thead').addEventListener('keydown', e => {
     const th = e.target.closest('th[data-col]');
@@ -368,18 +377,21 @@ function panelHead(file, sm) {
     h('div', { class: 'meta' }, h('b', { title: file }, file), h('small', {}, sm ? sm.rows.toLocaleString('en-US') + ' rows · ' + sm.columns.length + ' columns' : '')),
     h('button', { class: 'iconbtn', 'aria-label': 'Close preview', title: 'Close preview', onclick: closePanel }, ic('x', 18)));
 }
-function closePop() { document.querySelectorAll('.pop').forEach(p => p.remove()); }
-function showPop(wrap, th, c) {
-  closePop();
+function closePop() { document.querySelectorAll('.pop').forEach(p => p.remove()); document.querySelectorAll('.sinfo[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false')); }
+function showPop(wrap, th, c, trigger) {
+  closePop(); popTrigger = trigger; trigger.setAttribute('aria-expanded', 'true');
   const fmt = v => typeof v === 'number' ? fmtCell(String(+v.toFixed(4))) : String(v);
   const rows = [['Type', c.type], ['Missing', c.missing.toLocaleString('en-US')], ['Unique', c.unique.toLocaleString('en-US')]];
-  if (c.min != null) rows.push(['Min', fmt(c.min)], ['Max', fmt(c.max)]);
-  if (c.mean != null) rows.push(['Mean', fmt(c.mean)]);
-  const pop = h('div', { class: 'pop', role: 'dialog', 'aria-label': 'Stats for ' + c.name }, h('h4', { title: c.name }, c.name), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', { title: v }, v)])));
+  const dash = v => v == null ? '—' : fmt(v);
+  if (c.type === 'integer' || c.type === 'decimal') rows.push(['Min', dash(c.min)], ['Max', dash(c.max)], ['Mean', dash(c.mean)]);
+  else if (c.min != null) rows.push(['Min', fmt(c.min)], ['Max', fmt(c.max)]);
+  if (c.nonfinite) rows.push(['Infinite', c.nonfinite.toLocaleString('en-US')]);
+  const pop = h('div', { class: 'pop', role: 'dialog', tabindex: '-1', 'aria-label': 'Stats for ' + c.name }, h('h4', { title: c.name }, c.name), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', { title: v }, v)])));
   wrap.append(pop);
   const wr = wrap.getBoundingClientRect(), tr = th.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(tr.left - wr.left, wr.width - pop.offsetWidth - 8)) + 'px';
   pop.style.top = Math.min(tr.bottom - wr.top + 4, wr.height - pop.offsetHeight - 8) + 'px';
+  pop.focus();
 }
 
 // ── Turns, steps, answer ─────────────────────────────────────────
@@ -450,8 +462,11 @@ function collapseSteps(t) {
 function numNode(tag, props, text, link) {
   const go = link && link(text);
   if (!go) return h(tag, props, text);
-  return h(tag, { ...props, class: (props.class ? props.class + ' ' : '') + 'numlink', tabindex: '0', role: 'button', title: 'Show this number in the pandas output',
-    onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } }, text);
+  const btn = { class: 'numlink', tabindex: '0', role: 'button', title: 'Show this number in the pandas output',
+    onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } };
+  // no role=button on a table cell: the number goes in a span inside it
+  if (tag === 'td') return h('td', props, h('span', btn, text));
+  return h(tag, { ...props, ...btn, class: (props.class ? props.class + ' ' : '') + btn.class }, text);
 }
 function renderInline(p, text, link) { for (const part of inlineParts(text)) p.append(part.bold ? numNode('b', { class: 'num' }, part.text, link) : part.text); }
 // final=false while the text is still being revealed: no buttons yet
@@ -495,7 +510,7 @@ async function finishTurn(t, { last, stopped }) {
   t.foot.replaceChildren();
   if (!t.text) return;
   const chk = stopped ? null : answerCheck(t.text, t.steps);
-  if (chk) t.foot.append(h('div', { class: 'verify' + (chk.matched < chk.total ? ' partial' : ''), title: 'Compares the numbers in the answer with the saved pandas output. It does not prove the answer is correct.' },
+  if (chk) t.foot.append(h('div', { class: 'verify' + (chk.matched < chk.total ? ' partial' : ''), title: 'Compares the numbers in the answer with the saved pandas output, as printed. It does not prove the answer is correct, and a small whole number can match a row index.' },
     ic(chk.matched === chk.total ? 'check' : 'alert', 15), chk.matched + ' of ' + chk.total + (chk.total === 1 ? ' number' : ' numbers') + ' in the answer appear in the pandas output'));
   const copy = h('button', { class: 'sm', 'aria-label': 'Copy answer' }, ic('copy', 15), 'Copy');
   copy.onclick = () => copyText(t.text, copy);
@@ -570,7 +585,7 @@ const STOPPED_TEXT = 'Stopped before an answer.';
 const STAGE = { orchestrate: 'Reading the question', plan_query: 'Planning the query', retrieval: 'Finding the files', verify_coverage: 'Checking the files cover it', solve: 'Working on it', format_answer: 'Writing the answer', direct_answer: 'Answering', no_files: 'Checking for files' };
 // ── Send ─────────────────────────────────────────────────────────
 async function send(text) {
-  if (!text || historyLoading || uploading || (sid && busy.has(sid))) return;
+  if (!text || historyLoading || uploading || indexingNow() || (sid && busy.has(sid))) return;
   let s;
   try { s = await ensureSession(); } catch (e) { clearEmpty(); notice('Could not start a thread: ' + e.message, true); return; }
   const thread = s, myGen = switchToken, live = () => switchToken === myGen;
@@ -578,7 +593,8 @@ async function send(text) {
   view.querySelectorAll('.regen').forEach(b => b.remove());
   view.querySelectorAll('.follow').forEach(b => b.remove());
   view.querySelectorAll('.samples').forEach(b => b.remove());
-  busy.add(thread); setInput(''); abortCtl = new AbortController(); syncComposer();
+  const ctl = new AbortController(); aborts.set(thread, ctl);
+  busy.add(thread); setInput(''); syncComposer();
   const t = newTurn(text); toBottom();
   const reveal = makeReveal(t, live);
   const sentAt = performance.now();
@@ -592,7 +608,7 @@ async function send(text) {
   const addStep = step => { dropPseudo(); if (!live_box.isConnected) t.stepsBox.append(live_box); t.steps.push(step); step.el = buildStep(step); live_box.append(step.el); };
   let stopped = false;
   try {
-    const r = await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abortCtl.signal, body: JSON.stringify({ session_id: thread, message: text }) });
+    const r = await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal, body: JSON.stringify({ session_id: thread, message: text }) });
     if (!r.ok) { const j = await r.json().catch(() => ({ detail: r.statusText })); if (live()) { dropPseudo(); notice('Error ' + r.status + ': ' + (j.detail || r.statusText), true); } return; }
     loadThreads();  // the thread has a title now, so it can be reopened while it streams
     const reader = r.body.getReader(), decoder = new TextDecoder(); let buffer = '';
@@ -634,7 +650,7 @@ async function send(text) {
     else if (live()) { reveal.finish(); dropPseudo(); notice('The connection was interrupted: ' + err.message, true); }
   } finally {
     reveal.stop();
-    busy.delete(thread); if (switchToken === myGen) abortCtl = null; 
+    busy.delete(thread); aborts.delete(thread); 
     t.total = performance.now() - sentAt;  // wall time from Send to the end, measured in the browser
     if (live()) {
       if (stopped) {
@@ -648,7 +664,10 @@ async function send(text) {
         dropPseudo();
         await finishTurn(t, { last: true, stopped: false });
       }
-    } else if (sid === thread) loadHistory(thread, switchToken, true);  // user came back mid-stream: show the finished answer
+    } else if (sid === thread) {
+      if (stopped) await sleep(1000);  // the server closes a stopped turn once it notices the disconnect
+      loadHistory(thread, switchToken, true);
+    }  // user came back mid-stream: show the finished answer
     syncComposer();
   }
   toBottom();
@@ -657,7 +676,7 @@ async function send(text) {
 // ── Thread switching and history ─────────────────────────────────
 function resetView() {
   view.replaceChildren(); files = []; closePanel(); closePop(); watchIndexing.started = 0; indexWait = null; clearTimeout(watchIndexing.timer);
-  summaryCache.clear(); abortCtl = null;
+  summaryCache.clear();
 }
 function renderEmpty() {
   const samples = ['Which region had the highest total revenue?', 'Compute total revenue per month, then tell me which month was highest and which was lowest.', 'Show a table of total revenue by product, with each product’s share of the total.'];
@@ -667,7 +686,7 @@ function renderEmpty() {
     h('button', { class: 'trysample', onclick: trySample }, ic('table', 16), 'Try sample data'),
     h('div', { class: 'samples' }, h('div', { class: 'lbl' }, 'Or attach your file, then try a question like'),
       samples.map(q => h('button', { class: 'sq', onclick: () => setInput(q) }, ic('msg', 16), q))),
-    h('div', { class: 'dropnote' }, ic('upload', 16), 'Or drop a .csv, .xlsx or .xls file anywhere on this page')));
+    h('div', { class: 'dropnote' }, ic('upload', 16), 'Or drop a .csv or .xlsx file anywhere on this page')));
 }
 // Uploads the bundled synthetic CSV (static/sample_sales.csv) and puts a suggested question in the box
 async function trySample() {
