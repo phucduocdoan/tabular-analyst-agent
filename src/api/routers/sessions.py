@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
 from agents.tabular_agent.utils import scrub_paths
@@ -22,6 +23,7 @@ from db import catalog_store, index_status_store
 from llm.factory import get_catalog_llm
 from rag.catalog.general import build_catalog_entry, build_index_text
 from rag.retriever.semantic import get_embeddings
+from tools.file_summary import summarize
 from tools.profiler import WorkbookProfiler
 from tools.sandbox import session_dir
 
@@ -82,6 +84,44 @@ async def list_session_files(session_id: str) -> list[dict]:
     if not SAFE_SESSION_ID.fullmatch(session_id):
         raise HTTPException(400, "Invalid session ID")
     return await index_status_store.list_for_session(session_id)
+
+
+@router.get("/session/{session_id}/files/{filename}/summary")
+async def file_summary(session_id: str, filename: str, sheet: str | None = None) -> dict:
+    """Preview rows, column stats, data health and suggested questions of one uploaded file."""
+    if not SAFE_SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Invalid session ID")
+    data_dir = (settings.workspace_root / session_id / "data").resolve()
+    path = (data_dir / filename).resolve()
+    if path.parent != data_dir or not path.is_file():
+        raise HTTPException(404, "File not found")
+    try:
+        return await asyncio.to_thread(summarize, path, sheet)
+    except KeyError:
+        raise HTTPException(404, "Sheet not found")
+    except Exception as exc:
+        logger.opt(exception=exc).warning("file summary failed session_id={} file={}", session_id, filename)
+        raise HTTPException(422, f"Could not read this file: {scrub_paths(str(exc))}")
+
+
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
+@router.patch("/session/{session_id}")
+async def rename_session(session_id: str, body: RenameRequest) -> dict:
+    if not SAFE_SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Invalid session ID")
+    meta_file = settings.workspace_root / session_id / "meta.json"
+    title = " ".join(body.title.split())
+    if not title:
+        raise HTTPException(422, "Title must not be empty")
+    if not meta_file.exists():
+        raise HTTPException(404, "Session not found")
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    meta["title"] = title
+    meta_file.write_text(json.dumps(meta, ensure_ascii=False))
+    return {"title": title}
 
 
 async def _index_file(session_id: str, file_path: Path) -> None:
