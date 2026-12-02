@@ -156,8 +156,8 @@ function renderAnswer(el, text) {
   for(let i=0;i<lines.length;i++){
     if(isPipeRow(lines[i]) && i+1<lines.length && isPipeSep(lines[i+1], pipeCells(lines[i]).length)){
       flush();
-      const n=pipeCells(lines[i]).length;
-      let j=i+2; while(j<lines.length && isPipeRow(lines[j]) && pipeCells(lines[j]).length===n) j++;
+      const n=pipeCells(lines[i]).length, lead=lines[i].trim().startsWith('|');  // piped header => piped rows
+      let j=i+2; while(j<lines.length && isPipeRow(lines[j]) && pipeCells(lines[j]).length===n && (lead ? lines[j].trim().startsWith('|') : true)) j++;
       el.append(buildTable(lines[i], lines.slice(i+2,j)));
       i=j-1;
     } else buf.push(lines[i]);
