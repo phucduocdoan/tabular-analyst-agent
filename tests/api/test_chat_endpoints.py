@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from api.openai_adapter import build_openai_response
 from api.routers import chat as chat_mod
+from api.routers import sessions as sessions_mod
 from config import settings
 
 
@@ -95,3 +96,16 @@ def test_thread_history_rejects_bad_and_unknown_sessions(tmp_path, monkeypatch):
     client = _client(MagicMock())
     assert client.get("/api/session/bad*id/messages").status_code == 400
     assert client.get("/api/session/ghost/messages").status_code == 404
+
+
+def test_upload_rejections_are_english(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    app = FastAPI()
+    app.include_router(sessions_mod.router)
+    client = TestClient(app)
+    sid = "0" * 32
+    bad = client.post(f"/api/upload/{sid}", files={"file": ("notes.txt", b"hi")})
+    assert (bad.status_code, bad.json()["detail"]) == (400, "Only CSV/XLS/XLSX files are supported")
+    monkeypatch.setattr(settings, "max_upload_mb", 0)
+    big = client.post(f"/api/upload/{sid}", files={"file": ("a.csv", b"a,b\n1,2\n")})
+    assert (big.status_code, big.json()["detail"]) == (413, "File exceeds 0 MB")

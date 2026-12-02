@@ -63,12 +63,12 @@ async def create_session(req: Request) -> dict[str, str]:
 @router.delete("/session/{session_id}")
 async def delete_session(session_id: str, req: Request) -> dict:
     if not SAFE_SESSION_ID.fullmatch(session_id):
-        raise HTTPException(400, "Session ID không hợp lệ")
+        raise HTTPException(400, "Invalid session ID")
     workspace = (settings.workspace_root / session_id).resolve()
     if settings.workspace_root.resolve() not in workspace.parents:
-        raise HTTPException(400, "Session ID không hợp lệ")
+        raise HTTPException(400, "Invalid session ID")
     if not workspace.exists():
-        raise HTTPException(404, "Session không tồn tại")
+        raise HTTPException(404, "Session not found")
     req.app.state.agents.pop(session_id, None)
     shutil.rmtree(workspace, ignore_errors=True)
     await catalog_store.delete_session(session_id)
@@ -79,7 +79,7 @@ async def delete_session(session_id: str, req: Request) -> dict:
 @router.get("/session/{session_id}/files")
 async def list_session_files(session_id: str) -> list[dict]:
     if not SAFE_SESSION_ID.fullmatch(session_id):
-        raise HTTPException(400, "Session ID không hợp lệ")
+        raise HTTPException(400, "Invalid session ID")
     return await index_status_store.list_for_session(session_id)
 
 
@@ -128,11 +128,11 @@ async def upload_file(
 ) -> dict:
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
-        raise HTTPException(400, "Chỉ hỗ trợ CSV/XLS/XLSX")
+        raise HTTPException(400, "Only CSV/XLS/XLSX files are supported")
 
     raw = await file.read()
     if len(raw) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"File vượt quá {settings.max_upload_mb} MB")
+        raise HTTPException(413, f"File exceeds {settings.max_upload_mb} MB")
 
     safe_name = SAFE_FILENAME.sub("_", Path(file.filename or f"data{suffix}").name)
     data_dir = session_dir(session_id) / "data"

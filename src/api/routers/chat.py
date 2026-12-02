@@ -57,9 +57,9 @@ def _ui_event(event: dict) -> dict:
 async def session_messages(session_id: str, req: Request) -> list[dict]:
     """Stored user/assistant messages of a thread, oldest first (for reloading a thread in the UI)."""
     if not SAFE_SESSION_ID.fullmatch(session_id):
-        raise HTTPException(400, "Session ID không hợp lệ")
+        raise HTTPException(400, "Invalid session ID")
     if not (settings.workspace_root / session_id).exists():
-        raise HTTPException(404, "Session không tồn tại")
+        raise HTTPException(404, "Session not found")
     agent = get_or_create_agent(req, session_id)
     state = await agent.get_messages(session_id)
     return [
@@ -119,7 +119,7 @@ async def openai_chat_completions(request: ChatCompletionRequest, req: Request):
     """
     session_id = request.session_id or uuid.uuid4().hex
     if not SAFE_SESSION_ID.fullmatch(session_id):
-        raise HTTPException(400, "Session ID không hợp lệ")
+        raise HTTPException(400, "Invalid session ID")
     session_dir(session_id)
     agent = get_or_create_agent(req, session_id)
 
