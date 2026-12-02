@@ -35,3 +35,24 @@ def test_year_columns_and_id_headers_are_left_alone():
     assert _run('fmtColumn("order_id", ["10234", "10235"])') == ["10234", "10235"]
     assert _run('fmtColumn("Customer ID", ["10234"])') == ["10234"]
     assert _run('fmtColumn("Revenue", ["6440", "2024", "53.96"])') == ["6,440", "2,024", "53.96"]
+
+
+@pytest.mark.parametrize("header,cell", [
+    ("OrderID", "10234"), ("CustomerID", "10234"), ("zip_code", "10001"), ("product_code", "123456"), ("SKU", "100234"),
+    ("Invoice No", "20240615"), ("phone_number", "84901234567"), ("Mã đơn hàng", "123456"), ("order-id", "10234"),
+    ("Postal Code", "10001"), ("account_no", "12345678"), ("Năm", "2023"), ("Tháng", "1234"), ("SĐT", "84901234567"),
+])
+def test_identifier_headers_are_left_alone(header, cell):
+    assert _run(f"fmtColumn({json.dumps(header)}, [{json.dumps(cell)}])") == [cell]
+
+
+def test_year_column_survives_a_total_row_and_empty_cells():
+    assert _run('fmtColumn("Năm", ["2023", "2024", "Tổng"])') == ["2023", "2024", "Tổng"]
+    assert _run('fmtColumn("when", ["2023", "", "2024", "Total"])') == ["2023", "", "2024", "Total"]
+    assert _run('fmtColumn("Revenue", ["6440", "Total"])') == ["6,440", "Total"]
+
+
+def test_plus_prefixed_and_leading_zero_values_are_not_formatted():
+    assert _run('fmtCell("+84901234567")') == "+84901234567"
+    assert _run('fmtCell("0901234567")') == "0901234567"
+    assert _run('fmtCell("-12500")') == "-12,500"
