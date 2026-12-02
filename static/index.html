@@ -49,11 +49,16 @@
     .user{background:#e8f0fe;margin-left:22%}
     .assistant{background:#f7f8fa;margin-right:12%}
     .sys{background:#fff8e1;margin-right:22%;font-size:13px;color:#7a6000;border:1px solid #ffe082}
+    .msg table{border-collapse:collapse;margin:8px 0;white-space:normal;font-size:.85rem;background:white}
+    .msg th,.msg td{border:1px solid #dde3ea;padding:6px 12px;text-align:left}
+    .msg th{background:#eef2f7;font-weight:650}
+    .msg td.num{text-align:right;font-variant-numeric:tabular-nums}
     details.trace{margin:8px 0;border:1px solid #e1e6eb;border-radius:10px;background:#fbfcfd}
     details.trace summary{cursor:pointer;padding:9px 12px;font-size:13px}
     details.thinking{margin:8px 0;border:1px solid #d6e4ff;border-radius:10px;background:#f0f5ff}
     details.thinking summary{cursor:pointer;padding:9px 12px;font-size:13px;color:#3451b2}
-    .trace-body{padding:0 12px 10px;font:12px ui-monospace,monospace;white-space:pre-wrap;max-height:220px;overflow:auto;color:#445}
+    .trace-body{padding:0 12px 10px;font:12px ui-monospace,monospace;white-space:pre-wrap;max-height:320px;overflow:auto;color:#445}
+    .trace-body:empty{display:none}
     .composer{display:flex;gap:10px;padding:14px;flex-shrink:0}
     textarea{flex:1;resize:vertical;min-height:54px;border:1px solid #ccd5df;border-radius:10px;padding:11px;font:inherit}
     button{border:0;border-radius:9px;padding:10px 16px;background:#1f6feb;color:white;font-weight:650;cursor:pointer}
@@ -122,6 +127,41 @@ function addMessage(role, text='') {
   messages.appendChild(el); messages.scrollTop = messages.scrollHeight; return el;
 }
 
+// Plain text, except GitHub-style pipe tables, which become a real <table> (DOM nodes + textContent only).
+const PIPE_SEP = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
+const isPipeRow = l => l.trim().startsWith('|') && l.trim().length > 1;
+const pipeCells = l => l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c => c.trim());
+
+function buildTable(headerLine, bodyLines) {
+  const table=document.createElement('table');
+  const head=table.createTHead().insertRow();
+  pipeCells(headerLine).forEach(c => { const th=document.createElement('th'); th.textContent=c; head.appendChild(th); });
+  const body=table.createTBody();
+  bodyLines.forEach(l => {
+    const tr=body.insertRow();
+    pipeCells(l).forEach(c => {
+      const td=tr.insertCell(); td.textContent=c;
+      if(/^[-+]?[\d.,]+\s*%?$/.test(c)) td.className='num';
+    });
+  });
+  return table;
+}
+
+function renderAnswer(el, text) {
+  el.textContent='';
+  const lines=text.split('\n'); let buf=[];
+  const flush=()=>{ const t=buf.join('\n').trim(); if(t) el.append(document.createTextNode(t)); buf=[]; };
+  for(let i=0;i<lines.length;i++){
+    if(isPipeRow(lines[i]) && i+1<lines.length && PIPE_SEP.test(lines[i+1].trim())){
+      flush();
+      let j=i+2; while(j<lines.length && isPipeRow(lines[j])) j++;
+      el.append(buildTable(lines[i], lines.slice(i+2,j)));
+      i=j-1;
+    } else buf.push(lines[i]);
+  }
+  flush();
+}
+
 function addTrace(title, payload) {
   const d=document.createElement('details'); d.className='trace';
   const s=document.createElement('summary'); s.textContent=title;
@@ -167,13 +207,20 @@ function markActive(sid) {
     el.classList.toggle('active', el.dataset.id === sid));
 }
 
-function switchSession(sid) {
+async function switchSession(sid) {
   sessionId = sid;
   document.querySelector('#sessionLabel').textContent = sid.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
+  document.querySelector('#file').value = '';
   messages.innerHTML = '';
   addMessage('sys', 'Tiếp tục hội thoại · ' + sid.slice(0,8));
   markActive(sid);
+  const r = await fetch(`/api/session/${sid}/messages`);
+  if (!r.ok || sessionId !== sid) return;
+  (await r.json()).forEach(m => {
+    const el = addMessage(m.role);
+    if (m.role === 'assistant') renderAnswer(el, m.text); else el.textContent = m.text;
+  });
 }
 
 async function newSession() {
@@ -182,6 +229,7 @@ async function newSession() {
   sessionId = j.session_id;
   document.querySelector('#sessionLabel').textContent = sessionId.slice(0,8);
   document.querySelector('#uploadStatus').textContent = 'Chưa có file';
+  document.querySelector('#file').value = '';
   messages.innerHTML = '';
   await loadSessionList();
 }
@@ -211,7 +259,8 @@ document.querySelector('#uploadBtn').onclick = doUpload;
 sendBtn.onclick = async () => {
   const text=input.value.trim(); if(!text||!sessionId) return;
   addMessage('user',text); input.value=''; sendBtn.disabled=true;
-  const answer=addMessage('assistant','');
+  let answer=null;  // created on first token so trace blocks appear above the answer
+  const getAnswer=()=>answer||(answer=addMessage('assistant',''));
 
   const toolTraces = new Map();
   let thinkingBody = null;
@@ -229,7 +278,7 @@ sendBtn.onclick = async () => {
 
   try {
     const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId,message:text})});
-    if(!r.ok){const j=await r.json().catch(()=>({detail:r.statusText})); answer.textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
+    if(!r.ok){const j=await r.json().catch(()=>({detail:r.statusText})); getAnswer().textContent=`Lỗi ${r.status}: ${j.detail||r.statusText}`; return;}
     const reader=r.body.getReader(); const decoder=new TextDecoder(); let buffer='';
     while(true){
       const {value,done}=await reader.read(); if(done) break;
@@ -239,7 +288,7 @@ sendBtn.onclick = async () => {
         const line=frame.split('\n').find(x=>x.startsWith('data: ')); if(!line) continue;
         const e=JSON.parse(line.slice(6));
         if(e.event==='token'){
-          answer.textContent+=e.text;
+          getAnswer().textContent+=e.text;
         } else if(e.event==='thinking'){
           if(!thinkingBody) thinkingBody=addThinking();
           thinkingBody.textContent+=e.text;
@@ -250,7 +299,7 @@ sendBtn.onclick = async () => {
         } else if(e.event==='tool_result'){
           const entry=toolTraces.get(e.id);
           if(entry){
-            entry.summary.textContent=`⚙ ${e.name||'tool'} (done)`;
+            entry.summary.textContent=`⚙ ${e.name||'tool'} (${e.status==='error'?'error':'done'})`;
             entry.resultSec.style.display='';
             entry.resultSec.textContent=`--- result ---\n${e.content}`;
           } else {
@@ -264,6 +313,7 @@ sendBtn.onclick = async () => {
       }
       messages.scrollTop=messages.scrollHeight;
     }
+    if(answer) renderAnswer(answer, answer.textContent);
     // refresh sidebar so new thread title appears
     loadSessionList();
   } finally { sendBtn.disabled=false; }
