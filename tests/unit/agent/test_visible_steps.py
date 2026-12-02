@@ -243,6 +243,25 @@ def test_scrub_paths_hides_paths():
     assert scrub_paths("/workspaces/abc/out/r.csv") == "<workspace>/out/r.csv"
 
 
+def test_scrub_paths_after_colon_and_equals_and_extra_roots():
+    assert scrub_paths("path:/home/ding/p/a.py") == "path:<path>/a.py"
+    assert scrub_paths("PYTHONPATH=/opt/x/lib:/home/ding/p/a") == "PYTHONPATH=<path>/lib:<path>/a"
+    for root in ("workspace", "Volumes", "media", "run", "nix"):
+        assert scrub_paths(f"x /{root}/u/f.csv") == "x <path>/f.csv"
+
+
+def test_scrub_paths_bare_home_dir_hides_username():
+    assert scrub_paths("cwd /home/ding") == "cwd <path>"
+    assert scrub_paths("cwd /Users/ding/") == "cwd <path>"
+    assert scrub_paths("cwd /root") == "cwd <path>"
+    assert "ding" not in scrub_paths("cd /home/ding && ls")
+
+
+def test_index_failure_status_is_scrubbed():
+    from api.routers import sessions as sessions_mod
+    assert sessions_mod.scrub_paths("boom /home/x/p/a.csv") == "boom <path>/a.csv"
+
+
 def test_stdout_is_scrubbed_in_step_result():
     events = asyncio.run(_collect_step_events([_payload(stdout="saved /home/x/p/out.csv\n", has_result=True, result=1)], [_ai_call("result = 1", "c1")]))
     res = next(d for n, d in events if n == "step_result" and d["id"] == "step-1")

@@ -62,10 +62,11 @@ def message_text(content) -> str:
     return str(content or "")
 
 
-_ROOTS = "home|root|tmp|var|usr|opt|srv|mnt|workspaces|app|data|Users|etc|proc|sys|private"
+_ROOTS = "home|tmp|var|usr|opt|srv|mnt|workspaces?|app|data|Users|etc|proc|sys|private|Volumes|media|run|nix"
 _ABS_PATH = re.compile(
     r"""(?P<q>["'])(?P<qp>/[^"'\n]*/[^"'\n]*|[A-Za-z]:\\[^"'\n]*)(?P=q)"""  # quoted path: whole
-    rf"|(?<![\w.)\]/:])(?P<bare>(?:/(?:{_ROOTS}))(?:/[\w.\-@+]+)+/?)"  # bare path under a real root
+    rf"|(?<![\w.)\]/])(?P<bare>/root(?:/[\w.\-@+]+)*/?|/(?:{_ROOTS})(?:/[\w.\-@+]+)+/?)"  # bare path under a real root
+    # Known limits: a bare path containing a space is cut at the space; a quoted "/api/x" string is scrubbed too.
     r"|(?<!\w)(?P<win>[A-Za-z]:\\(?:[^\s\\\"']+\\)*[^\s\\\"']*)"  # bare Windows path
 )
 
@@ -74,6 +75,8 @@ def scrub_paths(text: str) -> str:
     """Hide local absolute paths from UI/API output: workspace files become <workspace>/name, others <path>/name."""
     def clean(raw: str) -> str:
         p = raw.replace("\\", "/").rstrip("/")
+        if re.fullmatch(r"/(?:home|Users)/[^/]+|/root", p):  # bare home dir: hide the username
+            return "<path>"
         ws = re.search(r"/workspaces/[^/]+/(.*)", p)
         return "<workspace>/" + ws.group(1) if ws else "<path>/" + p.rsplit("/", 1)[-1]
 

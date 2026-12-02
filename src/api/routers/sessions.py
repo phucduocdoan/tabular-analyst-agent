@@ -10,6 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, Up
 from loguru import logger
 
 from agents.tabular_agent.agent import TabularAgent
+from agents.tabular_agent.utils import scrub_paths
 from api.deps import (
     ALLOWED_EXTENSIONS,
     SAFE_FILENAME,
@@ -115,7 +116,7 @@ async def _index_file(session_id: str, file_path: Path) -> None:
             session_id, filename,
         )
         try:
-            await index_status_store.upsert_status(session_id, filename, "failed", str(exc))
+            await index_status_store.upsert_status(session_id, filename, "failed", scrub_paths(str(exc)))
         except Exception:
             logger.exception("failed to mark index status as failed")
 
