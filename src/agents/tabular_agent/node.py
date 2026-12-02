@@ -2,18 +2,22 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
+from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from loguru import logger
 
 from agents.tabular_agent.prompt import (
     COMPETITION_QUERY_PLAN_PROMPT,
     NO_FILES_ANSWER,
+    NO_FILES_ANSWER_EN,
     ORCHESTRATE_PROMPT,
     VERIFY_COVERAGE_PROMPT,
     get_format_answer_system,
     get_repl_system,
 )
+from agents.tabular_agent.lang import is_vietnamese, pick
 from agents.tabular_agent.schemas import OrchestrationOutput, QueryPlanOutput, VerifyCoverageOutput
 from agents.tabular_agent.solve.grounding import (
     build_solve_context,
@@ -108,7 +112,11 @@ def make_direct_answer_node() -> Callable:
     def direct_answer_node(state: TabularState) -> dict:
         answer = (state.get("direct_answer") or "").strip()
         if not answer:
-            answer = "Mình có thể hỗ trợ phân tích dữ liệu bảng khi bạn đặt câu hỏi về file."
+            answer = pick(
+                get_last_human_content(state["messages"]),
+                "Mình có thể hỗ trợ phân tích dữ liệu bảng khi bạn đặt câu hỏi về file.",
+                "I can help analyze tabular data once you ask a question about a file.",
+            )
         return {"messages": [AIMessage(content=answer)]}
     return direct_answer_node
 
@@ -194,8 +202,9 @@ def route_after_verify_coverage(state: TabularState) -> str:
 
 
 def make_no_files_node() -> Callable:
-    def no_files_node(_state: TabularState) -> dict:
-        return {"messages": [AIMessage(content=NO_FILES_ANSWER)]}
+    def no_files_node(state: TabularState) -> dict:
+        answer = pick(get_last_human_content(state["messages"]), NO_FILES_ANSWER, NO_FILES_ANSWER_EN)
+        return {"messages": [AIMessage(content=answer)]}
     return no_files_node
 
 
@@ -210,11 +219,41 @@ _RUN_CODE_TOOL = {
 }
 
 
+_TRACE_CODE_CHARS = 4000
+_TRACE_OUTPUT_CHARS = 3000
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + f"\n[... truncated {len(text) - limit} chars]"
+
+
+async def _emit_step(phase: str, step_id: str, title: str, content: str = "", status: str = "ok") -> None:
+    """Send a UI trace event (step_start / step_result) alongside the graph stream.
+
+    Outside a streamed graph run (unit tests, pipeline run()) there is no parent run to
+    attach to; the trace is optional, so that case is ignored.
+    """
+    try:
+        await adispatch_custom_event(
+            phase, {"id": step_id, "title": title, "content": content, "status": status}
+        )
+    except RuntimeError:
+        pass
+
+
 def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
     """Profile files, run REPL loop, validate result — all inline, no sub-graph."""
     async def solve_node(state: TabularState) -> dict:
         session_id = _session_id_from_state(state)
         tables = state.get("retrieved_files") or []
+        user_text = get_last_human_content(state["messages"])
+
+        names = ", ".join(Path(t.csv_path).name for t in tables)
+        await _emit_step("step_start", "file", f"Selected file{'s' if len(tables) > 1 else ''}: {names}")
+        await _emit_step(
+            "step_result", "file", f"Selected file{'s' if len(tables) > 1 else ''}: {names}",
+            "\n".join(t.csv_path for t in tables),
+        )
 
         # 1. Profile + ground
         profiled: list[tuple[str, dict | None]] = []
@@ -231,7 +270,11 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
             err = (errors or ["unknown"])[0]
             logger.warning("solve.all_profiles_failed session={} errors={}", session_id, errors)
             return {
-                "messages": [AIMessage(content=f"Mình chưa đọc được dữ liệu. Lỗi: {err}")],
+                "messages": [AIMessage(content=pick(
+                    user_text,
+                    f"Mình chưa đọc được dữ liệu. Lỗi: {err}",
+                    f"I couldn't read the data. Error: {err}",
+                ))],
                 "last_error": f"all_profiles_failed: {err}",
                 "last_result": None,
                 "debug": {"profile_errors": errors},
@@ -254,6 +297,7 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
         last_payload: dict | None = None
         last_code = ""
         repl_steps = 0
+        prev_failed = False
 
         for _ in range(settings.repl_max_steps):
             response = await bound.ainvoke(repl_msgs)
@@ -263,6 +307,9 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 break
             for tc in tool_calls:
                 code = tc["args"].get("code", "")
+                step_id = f"step-{repl_steps + 1}"
+                title = f"Step {repl_steps + 1}: pandas code" + (" (fix after error)" if prev_failed else "")
+                await _emit_step("step_start", step_id, title, _clip(code, _TRACE_CODE_CHARS))
                 raw = await execute_python_code(session_id, code)
                 payload = json.loads(raw)
                 repl_steps += 1
@@ -274,6 +321,12 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
                 result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""
+                prev_failed = not payload.get("has_result") and bool(stderr_raw)
+                await _emit_step(
+                    "step_result", step_id, title,
+                    _clip((stdout + result_line + err_line).strip() or "(no output)", _TRACE_OUTPUT_CHARS),
+                    "error" if prev_failed else "ok",
+                )
                 logger.info(
                     "repl.step session={} step={} has_result={} stderr={!r} code={!r}",
                     session_id, repl_steps,
@@ -290,7 +343,11 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
         if last_payload is None:
             logger.warning("solve.no_result_after_all_steps session={} steps={}", session_id, repl_steps)
             return {
-                "messages": [AIMessage(content="Mình đã thử phân tích nhưng chưa lấy được kết quả. Vui lòng thử lại.")],
+                "messages": [AIMessage(content=pick(
+                    user_text,
+                    "Mình đã thử phân tích nhưng chưa lấy được kết quả. Vui lòng thử lại.",
+                    "I tried to analyze the data but could not get a result. Please try again.",
+                ))],
                 "last_error": "repl_loop: no result after all steps",
                 "last_result": None,
                 "last_code": last_code,
@@ -312,7 +369,11 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
             }
         logger.warning("solve.guard_failed session={} error={}", session_id, guarded.error)
         return {
-            "messages": [AIMessage(content=f"Lỗi xác thực kết quả: {guarded.error}")],
+            "messages": [AIMessage(content=pick(
+                user_text,
+                f"Lỗi xác thực kết quả: {guarded.error}",
+                f"Result validation failed: {guarded.error}",
+            ))],
             "last_error": guarded.error,
             "last_result": None,
             "last_code": last_code,
@@ -328,7 +389,8 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
         if state.get("last_error") or state.get("last_result") is None:
             return {}
 
-        question = state.get("resolved_question") or get_last_human_content(state["messages"])
+        user_text = get_last_human_content(state["messages"])
+        question = state.get("resolved_question") or user_text
         result = state.get("last_result")
         evidence = state.get("last_evidence") or ""
         sources = state.get("last_source_files") or []
@@ -336,7 +398,8 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
             f"Câu hỏi: {question}\n\n"
             f"Kết quả đã tính: {result!r}\n\n"
             f"Bằng chứng stdout:\n{evidence}\n\n"
-            f"Nguồn: {', '.join(sources) if sources else 'không rõ'}"
+            f"Nguồn: {', '.join(sources) if sources else 'không rõ'}\n\n"
+            f"Ngôn ngữ trả lời: {'tiếng Việt' if is_vietnamese(user_text) else 'English'}"
         )
 
         try:

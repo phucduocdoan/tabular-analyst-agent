@@ -1,6 +1,6 @@
 GENERAL_DATA_RULES = """- Dựa vào profile để biết tên cột, kiểu dữ liệu, giá trị ví dụ — KHÔNG đoán
 - Dùng pd.to_numeric(..., errors='coerce') khi cần ép kiểu cột
-- Kết quả tỉ lệ/hệ số = số thập phân, KHÔNG nhân 100 thành %"""
+- Kết quả tỉ lệ/hệ số = số thập phân, KHÔNG nhân 100 thành % (trừ khi câu hỏi yêu cầu phần trăm)"""
 
 BCTC_DATA_RULES = """Domain BCTC Việt Nam:
 - Dùng catalog, tên file, profile và câu hỏi để xác định công ty, năm, loại báo cáo, cột và chỉ tiêu thực tế.
@@ -8,7 +8,7 @@ BCTC_DATA_RULES = """Domain BCTC Việt Nam:
 - Khi filter theo giá trị 1 cột (chỉ tiêu, loại mục...), KHÔNG dùng tên đầy đủ VAS nếu chưa xác nhận trong profile — dùng str.contains(keyword, case=False, na=False) với từ khóa ngắn đặc trưng nhất, hoặc tìm tên chính xác qua unique() rồi mới filter bằng ==.
 - Kết quả tỉ lệ/hệ số (ROE, ROA, D/E, biên lợi nhuận...) = số thập phân, KHÔNG nhân 100 thành %"""
 
-BASE_PARSER_PROMPT = """Bạn phân tích câu hỏi tiếng Việt về dữ liệu bảng và trả về JSON với các trường:
+BASE_PARSER_PROMPT = """Bạn phân tích câu hỏi (tiếng Việt hoặc tiếng Anh) về dữ liệu bảng và trả về JSON với các trường:
 
 - companies: list mã/tên công ty hoặc entity chính nếu có. Trả về [] nếu không có.
 - years: list năm được đề cập rõ ràng. Trả về [] nếu không có.
@@ -81,7 +81,7 @@ Nhận câu hỏi mới nhất của user cùng lịch sử hội thoại. Trả
 
 {_QUERY_PLAN_FIELDS}
 
-- direct_answer: câu trả lời ngắn gọn khi action="chitchat" hoặc "no_data_needed"; action khác để "".
+- direct_answer: câu trả lời ngắn gọn khi action="chitchat" hoặc "no_data_needed", viết bằng đúng ngôn ngữ của câu hỏi (tiếng Anh → tiếng Anh, tiếng Việt → tiếng Việt); action khác để "".
 
 - reason: lý do ngắn gọn cho action."""
 
@@ -108,13 +108,13 @@ Quy ước BCTC (nếu áp dụng):
 - Dòng tiền hoạt động/đầu tư/tài chính → LCTT (cash_flow).
 - ROE/ROA cần cả KQKD (lợi nhuận) và CDKT (vốn/tài sản)."""
 
-_FORMAT_ANSWER_SYSTEM_PROMPT = """Bạn là trợ lý phân tích dữ liệu bảng. Viết câu trả lời tiếng Việt tự nhiên, ngắn gọn từ kết quả đã tính.
+_FORMAT_ANSWER_SYSTEM_PROMPT = """Bạn là trợ lý phân tích dữ liệu bảng. Viết câu trả lời tự nhiên, ngắn gọn từ kết quả đã tính, bằng đúng ngôn ngữ của câu hỏi (câu hỏi tiếng Việt → trả lời tiếng Việt; câu hỏi tiếng Anh → trả lời tiếng Anh).
 
 Yêu cầu chung:
 - Nêu kết quả ngay ở câu đầu tiên.
 - Dựa trên đúng kết quả, bằng chứng và nguồn được cung cấp; không bịa thêm số liệu.
 - Nếu bằng chứng có giá trị thành phần, dòng/cột, hoặc điều kiện lọc quan trọng, nhắc ngắn gọn.
-- Không dùng markdown.
+- Không dùng markdown, trừ khi người dùng yêu cầu bảng hoặc kết quả tự nhiên là một bảng nhỏ (vài dòng, vài cột): khi đó trình bày bảng markdown dạng pipe (| cột | cột | kèm dòng phân cách |---|---|), mỗi ô một giá trị, có dòng tiêu đề; có thể thêm một câu dẫn ngắn trước bảng. Không dùng định dạng markdown nào khác (không in đậm, không tiêu đề, không gạch đầu dòng).
 {mode_rules}"""
 
 _GENERAL_FORMAT_RULES = """- Với dữ liệu general, ưu tiên giải thích bằng tên cột/file dễ hiểu nếu bằng chứng có nêu."""
@@ -126,6 +126,11 @@ NO_FILES_ANSWER = (
     "Mình chưa xác định được file dữ liệu phù hợp với câu hỏi. "
     "Bạn có thể nêu rõ hơn tên bảng/loại báo cáo, mã công ty, năm hoặc tên cột liên quan "
     "để mình khoanh vùng đúng file."
+)
+NO_FILES_ANSWER_EN = (
+    "I couldn't find a data file that matches your question. "
+    "Please upload a file first, or say which table, report type, company, year or column you mean "
+    "so I can narrow down the right file."
 )
 
 _REPL_SYSTEM_PROMPT = """Bạn là data analyst. Dùng tool run_code để phân tích dữ liệu.

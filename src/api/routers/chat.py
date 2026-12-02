@@ -9,6 +9,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from agents.tabular_agent.agent import TabularAgent
+from agents.tabular_agent.lang import pick
+from agents.tabular_agent.node import _message_content_text
 from api.deps import SAFE_SESSION_ID, get_or_create_agent
 from rag.retriever.factory import make_retrieve_fn
 from api.openai_adapter import build_openai_response, openai_stream
@@ -35,12 +37,44 @@ class ChatCompletionRequest(BaseModel):
     session_id: str | None = None  # extension: pins request to a workspace
 
 
+def _ui_event(event: dict) -> dict:
+    """Map agent step_* events to the tool_start/tool_result frames the web UI renders.
+
+    Done here (not in the agent) so the OpenAI adapter never sees them as tool calls.
+    """
+    kind = event.get("event")
+    if kind == "step_start":
+        return {"event": "tool_start", "id": event["id"], "name": event["title"], "input": event["content"]}
+    if kind == "step_result":
+        return {
+            "event": "tool_result", "id": event["id"], "name": event["title"],
+            "content": event["content"], "status": event["status"],
+        }
+    return event
+
+
+@router.get("/api/session/{session_id}/messages")
+async def session_messages(session_id: str, req: Request) -> list[dict]:
+    """Stored user/assistant messages of a thread, oldest first (for reloading a thread in the UI)."""
+    if not SAFE_SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Session ID không hợp lệ")
+    if not (settings.workspace_root / session_id).exists():
+        raise HTTPException(404, "Session không tồn tại")
+    agent = get_or_create_agent(req, session_id)
+    state = await agent.get_messages(session_id)
+    return [
+        {"role": "user" if m.type == "human" else "assistant", "text": text}
+        for m in state
+        if m.type in {"human", "ai"} and (text := _message_content_text(m.content).strip())
+    ]
+
+
 @router.post("/api/chat/stream")
 async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
     agent = req.app.state.agents.get(request.session_id)
     if agent is None:
         if not (settings.workspace_root / request.session_id).exists():
-            raise HTTPException(404, "Session không tồn tại")
+            raise HTTPException(404, pick(request.message, "Session không tồn tại", "Session not found"))
         agent = TabularAgent(
             session_id=request.session_id,
             checkpointer=req.app.state.checkpointer,
@@ -63,7 +97,7 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
     async def event_source():
         try:
             async for event in agent.stream(request.message, thread_id=request.session_id):
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
         except Exception as exc:
             error = {"event": "error", "message": str(exc)}
             yield f"data: {json.dumps(error, ensure_ascii=False)}\n\n"

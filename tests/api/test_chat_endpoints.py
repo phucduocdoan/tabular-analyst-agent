@@ -1,0 +1,97 @@
+"""Chat router: UI step frames, OpenAI adapter isolation, thread history endpoint."""
+from __future__ import annotations
+
+import asyncio
+import json
+from unittest.mock import AsyncMock, MagicMock
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from api.openai_adapter import build_openai_response
+from api.routers import chat as chat_mod
+from config import settings
+
+
+def _client(agent) -> TestClient:
+    app = FastAPI()
+    app.include_router(chat_mod.router)
+    app.state.agents = {"sess1": agent}
+    app.state.checkpointer = None
+    return TestClient(app)
+
+
+STEP_EVENTS = [
+    {"event": "step_start", "id": "step-1", "title": "Step 1: pandas code", "content": "result = 1", "status": "ok"},
+    {"event": "step_result", "id": "step-1", "title": "Step 1: pandas code", "content": "result = 1", "status": "ok"},
+    {"event": "token", "text": "Done"},
+    {"event": "done"},
+]
+
+
+def _stream_agent(events):
+    agent = MagicMock()
+
+    async def stream(message, thread_id=None, **_):
+        for e in events:
+            yield e
+
+    agent.stream = stream
+    return agent
+
+
+def test_stream_route_maps_steps_to_tool_frames_the_ui_renders(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    (tmp_path / "sess1").mkdir()
+    r = _client(_stream_agent(STEP_EVENTS)).post("/api/chat/stream", json={"session_id": "sess1", "message": "hi"})
+    frames = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+    assert frames[0] == {"event": "tool_start", "id": "step-1", "name": "Step 1: pandas code", "input": "result = 1"}
+    assert frames[1]["event"] == "tool_result" and frames[1]["status"] == "ok"
+    assert frames[2] == {"event": "token", "text": "Done"}
+
+
+def test_openai_adapter_output_unchanged_by_step_events():
+    async def events(items):
+        for e in items:
+            yield e
+
+    with_steps = asyncio.run(build_openai_response(events(STEP_EVENTS), "m", "id"))
+    without = asyncio.run(build_openai_response(events(STEP_EVENTS[2:]), "m", "id"))
+    assert with_steps["choices"] == without["choices"]
+    assert "tool_calls" not in with_steps["choices"][0]["message"]
+
+
+def test_stream_404_message_follows_question_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    client = _client(None)
+    client.app.state.agents = {}
+    en = client.post("/api/chat/stream", json={"session_id": "nope", "message": "hello"})
+    vi = client.post("/api/chat/stream", json={"session_id": "nope", "message": "xin chào"})
+    assert en.json()["detail"] == "Session not found"
+    assert vi.json()["detail"] == "Session không tồn tại"
+
+
+def test_thread_history_returns_user_and_assistant_messages(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    (tmp_path / "sess1").mkdir()
+    agent = MagicMock()
+    agent.get_messages = AsyncMock(return_value=[
+        HumanMessage(content="Which region?"),
+        SystemMessage(content="ignored"),
+        AIMessage(content=""),
+        AIMessage(content=[{"type": "text", "text": "East, 3,195."}]),
+    ])
+    r = _client(agent).get("/api/session/sess1/messages")
+    assert r.status_code == 200
+    assert r.json() == [
+        {"role": "user", "text": "Which region?"},
+        {"role": "assistant", "text": "East, 3,195."},
+    ]
+
+
+def test_thread_history_rejects_bad_and_unknown_sessions(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    client = _client(MagicMock())
+    assert client.get("/api/session/bad*id/messages").status_code == 400
+    assert client.get("/api/session/ghost/messages").status_code == 404

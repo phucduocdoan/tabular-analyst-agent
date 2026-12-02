@@ -146,6 +146,12 @@ class TabularAgent(BaseAgent):
         finally:
             shutil.rmtree(workspace, ignore_errors=True)
 
+    async def get_messages(self, thread_id: str | None = None) -> list:
+        """Messages stored in the checkpoint of a thread (empty if none)."""
+        config = {"configurable": {"thread_id": thread_id or self._session_id}}
+        snapshot = await self._graph.aget_state(config)
+        return list((snapshot.values or {}).get("messages") or [])
+
     async def stream(
         self,
         message: str,
@@ -213,6 +219,8 @@ class TabularAgent(BaseAgent):
                         for block in content:
                             if isinstance(block, dict) and block.get("type") == "text" and block.get("text"):
                                 yield {"event": "token", "text": block["text"], "source": source}
+                elif kind == "on_custom_event" and event.get("name") in {"step_start", "step_result"}:
+                    yield {"event": event["name"], **event["data"]}
                 elif kind == "on_tool_start":
                     yield {
                         "event": "tool_start",
