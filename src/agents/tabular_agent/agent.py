@@ -203,8 +203,9 @@ class TabularAgent(BaseAgent):
                 kind = event["event"]
                 source = (event.get("metadata") or {}).get("langgraph_node")
                 if kind == "on_chain_start":
-                    if source in {"orchestrate", "plan_query", "retrieval", "verify_coverage",
-                                  "solve", "format_answer", "direct_answer", "no_files"}:
+                    # only the node's own run: its inner runnables and route functions carry the same langgraph_node
+                    if event.get("name") == source and source in {"orchestrate", "plan_query", "retrieval", "verify_coverage",
+                                                                  "solve", "format_answer", "direct_answer", "no_files"}:
                         yield {"event": "node_start", "node": source}
                 elif kind == "on_chain_end":
                     output = event["data"].get("output")

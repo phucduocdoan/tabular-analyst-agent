@@ -60,6 +60,18 @@ def test_stream_solve_success_emits_no_text():
     assert _stream_with(events) == [{"event": "done"}]
 
 
+def test_node_start_only_for_the_node_itself():
+    """Inner runnables and route functions share the node's langgraph_node: one node_start per node."""
+    meta = {"langgraph_node": "orchestrate"}
+
+    async def events():
+        yield {"event": "on_chain_start", "name": "orchestrate", "metadata": meta, "data": {}}
+        yield {"event": "on_chain_start", "name": "RunnableSequence", "metadata": meta, "data": {}}
+        yield {"event": "on_chain_start", "name": "route_after_orchestrate", "metadata": meta, "data": {}}
+
+    assert _stream_with(events) == [{"event": "node_start", "node": "orchestrate"}, {"event": "done"}]
+
+
 async def _collect(agent):
     return [e async for e in agent.stream("hi", thread_id="t")]
 
