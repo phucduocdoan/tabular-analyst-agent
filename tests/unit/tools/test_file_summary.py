@@ -73,3 +73,13 @@ def test_suggestions_use_the_file_columns():
     assert suggest_questions([{"name": "n", "type": "integer", "unique": 5}], 5) == [
         "What are the minimum, maximum and average of n?"
     ]
+
+
+def test_suggestions_do_not_group_by_date_text_columns():
+    cols = [
+        {"name": "order_date", "type": "text", "unique": 20},
+        {"name": "region", "type": "text", "unique": 4},
+        {"name": "units", "type": "integer", "unique": 50},
+    ]
+    qs = suggest_questions(cols, 100)
+    assert qs and not any("per order_date" in q or "by order_date" in q for q in qs)

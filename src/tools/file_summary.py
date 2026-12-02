@@ -106,6 +106,7 @@ def suggest_questions(columns: list[dict], rows: int) -> list[str]:
     cats = [
         c["name"] for c in columns
         if c["type"] == "text" and 1 < c["unique"] <= min(50, max(2, rows // 2)) and not _is_id_like(c["name"])
+        and "date" not in c["name"].lower()
     ]
     dates = [c["name"] for c in columns if c["type"] == "date"] or [
         c["name"] for c in columns if c["type"] == "text" and "date" in c["name"].lower()
