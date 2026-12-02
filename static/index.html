@@ -84,7 +84,7 @@
     <div class="top">
       <div>
         <h2 style="margin-bottom:4px">Agents Data Chat</h2>
-        <div style="color:#667;font-size:14px">CSV/XLSX · Gemini · local/Docker execution</div>
+        <div id="subtitle" style="color:#667;font-size:14px">CSV/XLSX</div>
       </div>
       <span class="pill" id="sessionLabel">starting…</span>
     </div>
@@ -396,6 +396,9 @@ input.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.shiftKey){e.prevent
 
 // ── Boot ─────────────────────────────────────────────────────────
 newSession();
+fetch('/api/info').then(r => r.json()).then(i => {
+  document.querySelector('#subtitle').textContent = `CSV/XLSX · ${i.model} · ${i.execution} execution`;
+}).catch(() => {});  // keep the plain subtitle if the server does not answer
 </script>
 </body>
 </html>
