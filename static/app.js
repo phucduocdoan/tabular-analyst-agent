@@ -187,6 +187,7 @@ function startRename(wrap, t) {
   row.replaceWith(box); inp.focus(); inp.select();
 }
 async function deleteThread(t) {
+  aborts.get(t.session_id)?.abort();  // a running answer stops; the server closes its turn when it sees the disconnect
   try { await api('/api/session/' + t.session_id, { method: 'DELETE' }); } catch (e) { alert('Delete failed: ' + e.message); return; }
   if (t.session_id === sid) newChat();
   loadThreads();
@@ -719,7 +720,7 @@ function showThread(history) {
   const turns = [];
   for (const m of history) {
     if (m.role === 'user') { t = newTurn(m.text); turns.push(t); }
-    else if (m.stopped) { if (!t || t.text) { t = newTurn(null); turns.push(t); } t.stopped = true; }
+    else if (m.stopped) { if (!t || t.text) { t = newTurn(null); turns.push(t); } t.stopped = m.failed ? 'failed' : true; }
     else { if (!t || t.text) { t = newTurn(null); turns.push(t); } t.text = m.text; t.steps = (m.steps || []).map(s => ({ ...s, status: s.status === 'error' ? 'error' : 'ok', ms: null })); }
   }
   return turns;
@@ -732,7 +733,7 @@ async function loadHistory(forSid, token, reload, status) {
   if (reload && busy.has(forSid)) return;
   if (!history.length) { if (!files.length && !view.querySelector('.turn')) renderEmpty(); return; }
   const turns = showThread(history);
-  for (let i = 0; i < turns.length; i++) { await finishTurn(turns[i], { last: i === turns.length - 1, stopped: false }); if (turns[i].stopped) turns[i].foot.append(h('div', { class: 'notice' }, ic('stop', 14), STOPPED_TEXT)); }
+  for (let i = 0; i < turns.length; i++) { await finishTurn(turns[i], { last: i === turns.length - 1, stopped: false }); if (turns[i].stopped) turns[i].foot.append(h('div', { class: 'notice' }, ic('stop', 14), turns[i].stopped === 'failed' ? 'Ended with an error before an answer.' : STOPPED_TEXT)); }
   if (status && busy.has(forSid)) view.append(status);
   toBottom();
 }

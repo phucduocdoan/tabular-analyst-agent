@@ -37,7 +37,7 @@ function displayTable(head, rows) {
 
 function tableToCsv(head, rows) {
   // a text cell that a spreadsheet would run as a formula gets a leading quote
-  const safe = c => /^[=+\-@\t\r]/.test(c) && !NUM_CELL.test(c.trim()) ? "'" + c : c;
+  const safe = c => /^[=+\-@\t\r]/.test(c) && c.trim() !== '-' && !NUM_CELL.test(c.trim()) ? "'" + c : c;
   const q = c => { c = safe(c); return /[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; };
   return [head, ...rows].map(r => r.map(q).join(',')).join('\n');
 }
@@ -49,8 +49,8 @@ function inlineParts(text) {
 
 // ── Answer check: how many numbers of the answer appear in the saved pandas output ──
 // Same boundaries on both sides: a number is not part of a word, a date, a code or a comma list.
-const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,-])[-+]?${NUM_BODY}(?![\w-]|[.,]\d)`, 'g');
-const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,]|\d-)-?${NUM_BODY}(?![\w]|[.,]\d)`, 'g');
+const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,/-])[-+]?${NUM_BODY}(?![\w-]|[.,/]\d)`, 'g');
+const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,]|\d[-/])-?${NUM_BODY}(?![\w]|[.,/-]\d)`, 'g');
 const toNumber = s => parseFloat(s.replace(/,/g, ''));
 const isCodeStep = s => /pandas code/i.test(s.name || '') && s.status !== 'error';
 
@@ -58,13 +58,13 @@ function answerNumbers(text) {
   const clean = text.split('\n').map(l => l.replace(/^\s*\d+[.)]\s/, '')).join('\n');  // list numbering is not data
   return [...clean.matchAll(ANSWER_NUM)].map(m => {
     const raw = m[0];
-    return { raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length, pct: clean[m.index + raw.length] === '%' };
+    return { raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length, pct: /^ ?%/.test(clean.slice(m.index + raw.length, m.index + raw.length + 2)) };
   });
 }
 
 // null when there is nothing to check (no numbers in the answer, or no successful pandas step).
 // An answer number counts as found when the same value is in the output; a rounded one (at least one decimal)
-// also counts when some output value rounds to it; a percentage also matches the fraction (53.96% vs 0.5396).
+// also counts when some output value rounds to it; a percentage also matches the fraction (53.96% or 54% vs 0.5396).
 // It does not say the answer is correct.
 function answerCheck(answerText, steps) {
   const outputs = (steps || []).filter(isCodeStep).map(s => s.content || '');
@@ -78,7 +78,8 @@ const sameNum = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Mat
 // Where in a pandas output the answer number n ({value, decimals}) appears: [{start, end}]
 function outputMatches(text, n) {
   const out = [];
-  const close = v => sameNum(v, n.value) || (n.decimals > 0 && sameNum(+v.toFixed(n.decimals), n.value));
+  // rounded to the digits shown: any decimals, or a percentage ("54%" is 53.96)
+  const close = v => sameNum(v, n.value) || ((n.decimals > 0 || n.pct) && sameNum(+v.toFixed(n.decimals), n.value));
   for (const m of text.matchAll(OUTPUT_NUM)) {
     const v = toNumber(m[0]);
     if (Number.isFinite(v) && (close(v) || (n.pct && close(v * 100)))) out.push({ start: m.index, end: m.index + m[0].length });
@@ -222,7 +223,7 @@ function threadToMarkdown(title, messages) {
       if (s.input && isCodeStep({ ...s, status: 'ok' })) { const f = fence(s.input); parts.push(f + 'python', s.input, f, ''); }
       if (s.content && isCodeStep({ ...s, status: 'ok' })) { const f = fence(s.content); parts.push('Output:', '', f + 'text', s.content, f, ''); }
     }
-    parts.push(m.text, '');
+    parts.push(m.stopped ? '_' + (m.failed ? 'Ended with an error before an answer.' : 'Stopped before an answer.') + '_' : m.text, '');
   }
   return parts.join('\n');
 }

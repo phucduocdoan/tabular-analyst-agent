@@ -56,3 +56,19 @@ def test_plus_prefixed_and_leading_zero_values_are_not_formatted():
     assert _run('fmtCell("+84901234567")') == "+84901234567"
     assert _run('fmtCell("0901234567")') == "0901234567"
     assert _run('fmtCell("-12500")') == "-12,500"
+
+
+@pytest.mark.parametrize("header,cell,shown", [
+    ("Number of orders", "12345", "12,345"), ("Account balance", "1234567", "1,234,567"),
+    ("Invoice total", "1234567", "1,234,567"), ("Số lượng", "12345", "12,345"),
+    ("Order number", "1234567", "1234567"), ("Số hóa đơn", "1234567", "1234567"), ("Số điện thoại", "84901234567", "84901234567"),
+    ("Mã khách", "12345", "12345"), ("Account Number", "12345678", "12345678"),
+])
+def test_only_id_like_headers_skip_separators(header, cell, shown):
+    assert _run(f"fmtColumn({json.dumps(header)}, [{json.dumps(cell)}])") == [shown]
+
+
+def test_a_column_with_decimals_or_out_of_range_values_is_not_a_year_column():
+    assert _run('fmtColumn("Revenue", ["1999", "2050.75", "2010"])') == ["1,999", "2,050.75", "2,010"]
+    assert _run('fmtColumn("Revenue", ["1999", "2010", "2500"])') == ["1,999", "2,010", "2,500"]
+    assert _run('fmtColumn("when", ["1999", "2010"])') == ["1999", "2010"]

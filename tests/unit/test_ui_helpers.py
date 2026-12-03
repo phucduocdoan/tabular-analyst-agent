@@ -189,3 +189,35 @@ def test_duration_rounding_carries(ms, text):
 def test_markdown_fence_is_longer_than_backticks_in_the_content():
     md = _run('L.threadToMarkdown("t", [{role:"assistant",text:"a",steps:[{name:"Step 1: pandas code",input:"print(1)",content:"x ```` y",status:"ok"}]}])')
     assert "`````text" in md
+
+
+def _check(answer, output):
+    return _run(f'L.answerCheck({json.dumps(answer)}, [{{name:"Step 1: pandas code",status:"ok",content:{json.dumps(output)}}}])')
+
+
+def test_answer_numbers_do_not_match_parts_of_dates_or_ranges():
+    assert _check("Total 2024 units", "last_order 2024-03-15") == {"matched": 0, "total": 1}
+    assert _check("Total 3 units", "range 3-5") == {"matched": 0, "total": 1}
+    assert _check("Total 15 units", "date 15/03/2024") == {"matched": 0, "total": 1}
+    assert _check("Total 2024 units", "year 2024") == {"matched": 1, "total": 1}
+    assert _check("Net -5 units", "delta -5") == {"matched": 1, "total": 1}
+
+
+def test_whole_number_and_spaced_percentages_match_the_fraction():
+    out = "share 0.5396"
+    assert _check("Share is 54%.", out) == {"matched": 1, "total": 1}
+    assert _check("Share is 53.96 %.", out) == {"matched": 1, "total": 1}
+    assert _check("Share is 53.96%.", out) == {"matched": 1, "total": 1}
+    assert _check("Share is 60%.", out) == {"matched": 0, "total": 1}
+    assert _check("Count is 54 items.", out) == {"matched": 0, "total": 1}  # not a percentage: no rounding of whole numbers
+
+
+def test_csv_leaves_placeholders_and_negative_numbers_but_quotes_formulas():
+    assert _run('L.tableToCsv(["a","b","c","d"], [["-", "-12.5", "=SUM(A1)", "-cmd"]])') == "a,b,c,d\n-,-12.5,'=SUM(A1),'-cmd"
+
+
+def test_export_shows_the_user_facing_stopped_line_never_the_model_note():
+    out = _run('L.threadToMarkdown("T", [{role:"user",text:"q"},{role:"assistant",text:"Stopped before an answer.",stopped:true},'
+               '{role:"user",text:"q2"},{role:"assistant",text:"Ended with an error before an answer.",stopped:true,failed:true}])')
+    assert "Stopped before an answer." in out and "Ended with an error before an answer." in out
+    assert "Do not answer" not in out
