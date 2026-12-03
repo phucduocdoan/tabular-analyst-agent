@@ -347,7 +347,7 @@ def test_step_output_keeps_server_line_when_a_table_row_merely_ends_with_the_res
 
 @pytest.mark.parametrize("printed, result", [
     ("result = 1120", 120), ("result = -5", 5), ("result = 0.5", 5), ("result = 2.5", 5), ("result = 1e5", 5),
-    ("Results: 15", 5), ("Top result was 7 of 120", 120), ("result = East", "st"), ("Result rows: 120", 20),
+    ("Results: 15", 5), ("result_2023", 23), ("results10", 10), ("The result is 1126", 126), ("Result is: 7", 126), ("Top result was 7 of 120", 120), ("result = East", "st"), ("Result rows: 120", 20),
 ])
 def test_step_output_does_not_match_a_value_that_merely_ends_with_the_result(printed, result):
     payload = _payload(stdout=printed + "\n", has_result=True, result=result, result_str=str(result), result_repr=repr(result))
@@ -365,6 +365,12 @@ def test_bare_printed_result_counts_only_as_the_last_lines():
 def test_step_output_dedups_vietnamese_result_label(label):
     payload = _payload(stdout=f"{label} 42\n", has_result=True, result=42, result_str="42", result_repr="42")
     assert _step_content(payload) == f"{label} 42"
+
+
+@pytest.mark.parametrize("printed", ["The result is 126", "Result is: 126", "Kết quả là: 126", "ket qua la 126"])
+def test_step_output_dedups_label_with_is_or_la(printed):
+    payload = _payload(stdout=printed + "\n", has_result=True, result=126, result_str="126", result_repr="126")
+    assert _step_content(payload) == printed
 
 
 def test_long_path_result_printed_by_the_code_is_still_deduped():

@@ -238,7 +238,7 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n[... truncated {len(text) - limit} chars]"
 
 
-_RESULT_LABEL = re.compile(r".{0,30}?\b(?:result|ket\s*qua)\w*\s*(?:[:=]|->|-\s)?\s*", re.IGNORECASE)
+_RESULT_LABEL = re.compile(r".{0,30}?\b(?:result|ket\s*qua)[^\W\d]*(?:\s+(?:is|la))?(?:\s*(?:[:=]|->|-\s)\s*|\s+)", re.IGNORECASE)
 
 
 def _is_result_label(prefix: str) -> bool:
