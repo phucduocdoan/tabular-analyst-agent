@@ -323,10 +323,12 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
                 result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""
+                # The step shown to the user skips result_line when the code already printed that exact line.
+                shown_result = "" if result_line.strip() in stdout.splitlines() else result_line
                 prev_failed = payload.get("exit_code", 0) != 0
                 await _emit_step(
                     "step_result", step_id, title,
-                    _clip((stdout + result_line + err_line).strip() or "(no output)", _TRACE_OUTPUT_CHARS),
+                    _clip((stdout + shown_result + err_line).strip() or "(no output)", _TRACE_OUTPUT_CHARS),
                     "error" if prev_failed else "ok",
                 )
                 logger.info(

@@ -272,3 +272,17 @@ def test_guard_execution_failed_hides_paths():
     from agents.tabular_agent.solve.guards import guard_result
     g = guard_result({"exit_code": 1, "stderr": _TB})
     assert "/home/x" not in g.error and "<workspace>/_agent_code.py" in g.error
+
+
+def test_step_output_does_not_repeat_a_result_line_the_code_printed():
+    async def go():
+        printed = _payload(stdout="result = 10\n", has_result=True, result=10)
+        silent = _payload(stdout="region units\n", has_result=True, result=10)
+        out = {}
+        for key, payload in (("printed", printed), ("silent", silent)):
+            events, _, _ = await _run_solve([payload], model_calls=[_ai_call("result = 10", "c1")])
+            out[key] = [d["content"] for n, d in events if n == "step_result" and d.get("id") == "step-1"][0]
+        return out
+    out = asyncio.run(go())
+    assert out["printed"] == "result = 10"
+    assert out["silent"] == "region units\n\nresult = 10".strip()
