@@ -320,6 +320,12 @@ def test_tool_message_result_line_is_scrubbed_of_paths():
     assert "/home/x" not in tool_text and "<path>/out.csv" in tool_text
 
 
+def test_long_path_result_printed_by_the_code_is_still_deduped():
+    path = "/home/" + "u" * 60 + "/data/x.csv"
+    payload = _payload(stdout=f"result = {path}\n", has_result=True, result=path, result_str=path, result_repr=repr(path))
+    assert _step_content(payload) == "result = <path>/x.csv"
+
+
 def test_result_line_is_scrubbed_of_paths():
     content = _step_content(_payload(has_result=True, result="/home/x/p/out.csv"))
     assert "/home/x" not in content and "<path>/out.csv" in content

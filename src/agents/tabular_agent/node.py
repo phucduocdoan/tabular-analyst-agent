@@ -242,7 +242,7 @@ def _printed_result(payload: dict, stdout: str) -> bool:
         return False
     shown = [line.strip() for line in stdout.splitlines()]
     for text in (payload.get("result_str"), payload.get("result_repr"), repr(payload.get("result"))):
-        if text is None or len(text) > len(stdout):
+        if text is None or len(text) > settings.max_execute_python_stdout_chars:
             continue
         want = [line.strip() for line in scrub_paths(f"result = {text}").splitlines()]
         if any(shown[i:i + len(want)] == want for i in range(len(shown) - len(want) + 1)):
