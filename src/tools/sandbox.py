@@ -65,8 +65,18 @@ except NameError:
     __agent_result_value = None
 else:
     __agent_has_result = True
-    __agent_result_str = str(__agent_result_value)
-    __agent_result_repr = repr(__agent_result_value)
+    try:
+        __agent_result_str = str(__agent_result_value)
+        if len(__agent_result_str) > {settings.max_execute_python_stdout_chars}:
+            __agent_result_str = None
+    except Exception:
+        __agent_result_str = None
+    try:
+        __agent_result_repr = repr(__agent_result_value)
+        if len(__agent_result_repr) > {settings.max_execute_python_stdout_chars}:
+            __agent_result_repr = None
+    except Exception:
+        __agent_result_repr = None
     try:
         import numpy as __agent_np
         if isinstance(__agent_result_value, __agent_np.generic):
@@ -138,6 +148,8 @@ def _error_payload(message: str) -> str:
         "has_result": False,
         "result": None,
         "result_type": None,
+        "result_str": None,
+        "result_repr": None,
     }
     return json.dumps(payload, ensure_ascii=False)
 

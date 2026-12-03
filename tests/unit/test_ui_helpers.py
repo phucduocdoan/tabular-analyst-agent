@@ -244,6 +244,7 @@ def test_answer_check_colon_only_blocks_times():
     assert _check("Total 6440", "Total:6440") == {"matched": 1, "total": 1}
     assert _check("Opens 10:30", "10:30 6440") is None  # a time is not a number
 
+
 def test_answer_check_colon_blocks_only_standalone_short_numbers():
     for text in ("Q1:6440", "Region1:6440", "2023:6440", "{2023:6440}"):
         assert _check("Total 6440", text) == {"matched": 1, "total": 1}, text

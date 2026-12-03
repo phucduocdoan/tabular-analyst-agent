@@ -240,11 +240,11 @@ def _printed_result(payload: dict, stdout: str) -> bool:
     """True when the code already printed its own "result = ..." line (str or repr form, multi-line allowed)."""
     if not payload.get("has_result"):
         return False
-    shown = [l.strip() for l in stdout.splitlines()]
+    shown = [line.strip() for line in stdout.splitlines()]
     for text in (payload.get("result_str"), payload.get("result_repr"), repr(payload.get("result"))):
-        if text is None:
+        if text is None or len(text) > len(stdout):
             continue
-        want = [l.strip() for l in scrub_paths(f"result = {text}").splitlines()]
+        want = [line.strip() for line in scrub_paths(f"result = {text}").splitlines()]
         if any(shown[i:i + len(want)] == want for i in range(len(shown) - len(want) + 1)):
             return True
     return False

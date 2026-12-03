@@ -308,6 +308,18 @@ def test_step_output_appends_result_line_when_nothing_printed_matches():
     assert _step_content(payload) == "result = Widget\n\nresult = 'Gizmo'"
 
 
+def test_tool_message_result_line_is_scrubbed_of_paths():
+    seen = []
+
+    async def model(messages):
+        seen.append(messages)
+        return _ai_call("result = p", "c1")
+
+    asyncio.run(_run_solve([_payload(has_result=True, result="/home/x/p/out.csv")], model_calls=model))
+    tool_text = seen[0][-1].content
+    assert "/home/x" not in tool_text and "<path>/out.csv" in tool_text
+
+
 def test_result_line_is_scrubbed_of_paths():
     content = _step_content(_payload(has_result=True, result="/home/x/p/out.csv"))
     assert "/home/x" not in content and "<path>/out.csv" in content
