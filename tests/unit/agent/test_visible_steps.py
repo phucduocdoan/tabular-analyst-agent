@@ -345,6 +345,28 @@ def test_step_output_keeps_server_line_when_a_table_row_merely_ends_with_the_res
     assert _step_content(payload).count("120") == 2
 
 
+@pytest.mark.parametrize("printed, result", [
+    ("result = 1120", 120), ("result = -5", 5), ("result = 0.5", 5), ("result = 2.5", 5), ("result = 1e5", 5),
+    ("Results: 15", 5), ("Top result was 7 of 120", 120), ("result = East", "st"), ("Result rows: 120", 20),
+])
+def test_step_output_does_not_match_a_value_that_merely_ends_with_the_result(printed, result):
+    payload = _payload(stdout=printed + "\n", has_result=True, result=result, result_str=str(result), result_repr=repr(result))
+    assert _step_content(payload).endswith(f"result = {result!r}")
+
+
+def test_bare_printed_result_counts_only_as_the_last_lines():
+    kept = _payload(stdout="5\n10\n", has_result=True, result=5, result_str="5", result_repr="5")
+    assert _step_content(kept) == "5\n10\n\nresult = 5"
+    deduped = _payload(stdout="5\n10\n\n", has_result=True, result=10, result_str="10", result_repr="10")
+    assert _step_content(deduped) == "5\n10"
+
+
+@pytest.mark.parametrize("label", ["Kết quả:", "KẾT QUẢ =", "ket qua:", "Kết quả -"])
+def test_step_output_dedups_vietnamese_result_label(label):
+    payload = _payload(stdout=f"{label} 42\n", has_result=True, result=42, result_str="42", result_repr="42")
+    assert _step_content(payload) == f"{label} 42"
+
+
 def test_long_path_result_printed_by_the_code_is_still_deduped():
     path = "/home/" + "u" * 60 + "/data/x.csv"
     payload = _payload(stdout=f"result = {path}\n", has_result=True, result=path, result_str=path, result_repr=repr(path))

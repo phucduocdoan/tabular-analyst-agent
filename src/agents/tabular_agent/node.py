@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -236,8 +238,18 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n[... truncated {len(text) - limit} chars]"
 
 
+_RESULT_LABEL = re.compile(r".{0,30}?\b(?:result|ket\s*qua)\w*\s*(?:[:=]|->|-\s)?\s*", re.IGNORECASE)
+
+
+def _is_result_label(prefix: str) -> bool:
+    """A short label ending right where the value starts: "RESULT:", "result =", "Final result -", "Kết quả:"."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", prefix.replace("đ", "d").replace("Đ", "D")) if not unicodedata.combining(c))
+    return len(prefix) <= 30 and _RESULT_LABEL.fullmatch(plain) is not None
+
+
 def _printed_result(payload: dict, stdout: str) -> bool:
-    """True when the code already printed its result: a line equal to TEXT or to a short "...result..." label + TEXT.
+    """True when the code already printed its result: a line equal to TEXT (only as the last non-blank lines of stdout)
+    or to a short result label + TEXT.
 
     TEXT is str or repr of the original result; a multi-line TEXT must continue contiguously on the following lines.
     """
@@ -254,7 +266,10 @@ def _printed_result(payload: dict, stdout: str) -> bool:
             if shown[i + 1:i + len(want)] != want[1:] or not shown[i].endswith(want[0]):
                 continue
             prefix = shown[i][:len(shown[i]) - len(want[0])]
-            if len(prefix) <= 30 and (not prefix or "result" in prefix.lower()):
+            if prefix:
+                if _is_result_label(prefix):
+                    return True
+            elif not any(shown[i + len(want):]):
                 return True
     return False
 
