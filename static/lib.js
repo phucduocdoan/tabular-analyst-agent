@@ -49,8 +49,8 @@ function inlineParts(text) {
 
 // ── Answer check: how many numbers of the answer appear in the saved pandas output ──
 // Same boundaries on both sides: a number is not part of a word, a date, a code or a comma list.
-const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,/-])[-+]?${NUM_BODY}(?![\w-]|[.,/]\d)`, 'g');
-const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,]|\d[-/])-?${NUM_BODY}(?![\w]|[.,/-]\d)`, 'g');
+const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,/:-])[-+]?${NUM_BODY}(?![\w-]|[.,/:]\d)`, 'g');
+const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,:]|\w[-/])-?${NUM_BODY}(?![\w]|[.,/:-]\d)`, 'g');
 const toNumber = s => parseFloat(s.replace(/,/g, ''));
 const isCodeStep = s => /pandas code/i.test(s.name || '') && s.status !== 'error';
 
@@ -58,7 +58,7 @@ function answerNumbers(text) {
   const clean = text.split('\n').map(l => l.replace(/^\s*\d+[.)]\s/, '')).join('\n');  // list numbering is not data
   return [...clean.matchAll(ANSWER_NUM)].map(m => {
     const raw = m[0];
-    return { raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length, pct: /^ ?%/.test(clean.slice(m.index + raw.length, m.index + raw.length + 2)) };
+    return { raw, value: toNumber(raw), decimals: (raw.split('.')[1] || '').length, pct: /^[ \u00a0]*%/.test(clean.slice(m.index + raw.length, m.index + raw.length + 8)) };
   });
 }
 
@@ -78,11 +78,12 @@ const sameNum = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Mat
 // Where in a pandas output the answer number n ({value, decimals}) appears: [{start, end}]
 function outputMatches(text, n) {
   const out = [];
-  // rounded to the digits shown: any decimals, or a percentage ("54%" is 53.96)
-  const close = v => sameNum(v, n.value) || ((n.decimals > 0 || n.pct) && sameNum(+v.toFixed(n.decimals), n.value));
+  // rounded to the digits shown: any decimals; a percentage also matches the fraction ("54%" is 0.5396)
+  const close = v => sameNum(v, n.value) || (n.decimals > 0 && sameNum(+v.toFixed(n.decimals), n.value));
+  const closePct = v => sameNum(v, n.value) || sameNum(+v.toFixed(n.decimals), n.value);  // the fraction, rounded to the shown digits
   for (const m of text.matchAll(OUTPUT_NUM)) {
     const v = toNumber(m[0]);
-    if (Number.isFinite(v) && (close(v) || (n.pct && close(v * 100)))) out.push({ start: m.index, end: m.index + m[0].length });
+    if (Number.isFinite(v) && (close(v) || (n.pct && closePct(v * 100)))) out.push({ start: m.index, end: m.index + m[0].length });
   }
   return out;
 }

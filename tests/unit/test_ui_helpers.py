@@ -221,3 +221,18 @@ def test_export_shows_the_user_facing_stopped_line_never_the_model_note():
                '{role:"user",text:"q2"},{role:"assistant",text:"Ended with an error before an answer.",stopped:true,failed:true}])')
     assert "Stopped before an answer." in out and "Ended with an error before an answer." in out
     assert "Do not answer" not in out
+
+
+def test_answer_check_boundaries_codes_times_and_exponents():
+    assert _check("Qty 1234", "item SKU-1234") == {"matched": 0, "total": 1}
+    assert _check("Value 5", "x 1.5e-05") == {"matched": 0, "total": 1}
+    assert _check("Hour 10", "at 10:30:00") == {"matched": 0, "total": 1}
+    assert _check("Hour 10", "count 10") == {"matched": 1, "total": 1}
+
+
+def test_whole_percent_rounds_only_the_fraction():
+    assert _check("Share is 54%", "share 53.6") == {"matched": 0, "total": 1}
+    assert _check("Share is 54%", "share 0.5396") == {"matched": 1, "total": 1}
+    assert _check("Share is 54\u00a0%", "share 0.5396") == {"matched": 1, "total": 1}
+    assert _check("Share is 54   %", "share 0.5396") == {"matched": 1, "total": 1}
+    assert _check("Share is 53.6%", "share 53.6") == {"matched": 1, "total": 1}

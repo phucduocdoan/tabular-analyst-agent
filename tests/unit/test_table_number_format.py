@@ -72,3 +72,18 @@ def test_a_column_with_decimals_or_out_of_range_values_is_not_a_year_column():
     assert _run('fmtColumn("Revenue", ["1999", "2050.75", "2010"])') == ["1,999", "2,050.75", "2,010"]
     assert _run('fmtColumn("Revenue", ["1999", "2010", "2500"])') == ["1,999", "2,010", "2,500"]
     assert _run('fmtColumn("when", ["1999", "2010"])') == ["1999", "2010"]
+
+
+@pytest.mark.parametrize("header,cell,shown", [
+    ("Số đơn hàng", "12345", "12,345"), ("Số hoá đơn", "1234567", "1234567"), ("Số hóa đơn", "1234567", "1234567"),
+    ("Invoice No.", "20240615", "20240615"), ("Order No.", "123456", "123456"),
+    ("Total number", "12345", "12,345"), ("Average number", "12345", "12,345"),
+])
+def test_review_header_cases(header, cell, shown):
+    assert _run(f"fmtColumn({json.dumps(header)}, [{json.dumps(cell)}])") == [shown]
+
+
+def test_year_check_counts_only_plain_numbers():
+    assert _run('fmtColumn("Release", ["2023", "2024 (est.)"])') == ["2023", "2024 (est.)"]
+    assert _run('fmtColumn("Release", ["2023", "2024 (est.)"])') != ["2,023", "2024 (est.)"]
+    assert _run('fmtColumn("Revenue", ["2023", "5000"])') == ["2,023", "5,000"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import aclosing
 import uuid
 from datetime import datetime, timezone
 
@@ -132,8 +133,10 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
 
     async def event_source():
         try:
-            async for event in agent.stream(request.message, thread_id=request.session_id):
-                yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
+            # aclosing: the graph task is cancelled before the stopped note is written
+            async with aclosing(agent.stream(request.message, thread_id=request.session_id)) as events:
+                async for event in events:
+                    yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
         except (asyncio.CancelledError, GeneratorExit):  # the client pressed Stop or went away
             await _close_stopped(agent, request.session_id)
             raise
@@ -173,10 +176,10 @@ async def openai_chat_completions(request: ChatCompletionRequest, req: Request):
 
     if request.stream:
         async def sse():
-            events = agent.stream(last_user, thread_id=session_id)
             try:
-                async for frame in openai_stream(events, request.model, req_id):
-                    yield frame
+                async with aclosing(agent.stream(last_user, thread_id=session_id)) as events:
+                    async for frame in openai_stream(events, request.model, req_id):
+                        yield frame
             except (asyncio.CancelledError, GeneratorExit):  # the client went away
                 await _close_stopped(agent, session_id)
                 raise
