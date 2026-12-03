@@ -238,13 +238,16 @@ def test_whole_percent_rounds_only_the_fraction():
     assert _check("Share is 53.6%", "share 53.6") == {"matched": 1, "total": 1}
 
 
-def _check(answer: str, output: str):
-    step = json.dumps([{"name": "Step 1: pandas code", "status": "ok", "content": output}])
-    return _run(f"L.answerCheck({json.dumps(answer)}, {step})")
-
-
 def test_answer_check_colon_only_blocks_times():
     assert _check("Total 6440", '{"Gizmo":6440}') == {"matched": 1, "total": 1}
     assert _check("Total:6440", "Total 6440") == {"matched": 1, "total": 1}
     assert _check("Total 6440", "Total:6440") == {"matched": 1, "total": 1}
     assert _check("Opens 10:30", "10:30 6440") is None  # a time is not a number
+
+def test_answer_check_colon_blocks_only_standalone_short_numbers():
+    for text in ("Q1:6440", "Region1:6440", "2023:6440", "{2023:6440}"):
+        assert _check("Total 6440", text) == {"matched": 1, "total": 1}, text
+        assert _check(text, "6440") == {"matched": 1, "total": 1}, text
+    assert _check("Opens 10:30", "10:30:00 6440") is None
+    assert _check("Hour 30", "at 10:30") == {"matched": 0, "total": 1}
+    assert _check("Ratio 3:1", "Ratio 3:1") is None

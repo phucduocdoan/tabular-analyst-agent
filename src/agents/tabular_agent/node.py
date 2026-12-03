@@ -8,6 +8,7 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from loguru import logger
 
+from agents.tabular_agent.lang import pick
 from agents.tabular_agent.prompt import (
     COMPETITION_QUERY_PLAN_PROMPT,
     NO_FILES_ANSWER,
@@ -17,8 +18,11 @@ from agents.tabular_agent.prompt import (
     get_format_answer_system,
     get_repl_system,
 )
-from agents.tabular_agent.lang import pick
-from agents.tabular_agent.schemas import OrchestrationOutput, QueryPlanOutput, VerifyCoverageOutput
+from agents.tabular_agent.schemas import (
+    OrchestrationOutput,
+    QueryPlanOutput,
+    VerifyCoverageOutput,
+)
 from agents.tabular_agent.solve.grounding import (
     build_solve_context,
     format_solve_context,
@@ -27,8 +31,13 @@ from agents.tabular_agent.solve.grounding import (
 )
 from agents.tabular_agent.solve.guards import guard_result
 from agents.tabular_agent.solve.profile import profile_file_core
-from agents.tabular_agent.utils import compact_messages, get_last_human_content, message_text, scrub_paths
 from agents.tabular_agent.state import TabularState
+from agents.tabular_agent.utils import (
+    compact_messages,
+    get_last_human_content,
+    message_text,
+    scrub_paths,
+)
 from config import settings
 from tools.sandbox import execute_python_code
 
@@ -227,6 +236,20 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n[... truncated {len(text) - limit} chars]"
 
 
+def _printed_result(payload: dict, stdout: str) -> bool:
+    """True when the code already printed its own "result = ..." line (str or repr form, multi-line allowed)."""
+    if not payload.get("has_result"):
+        return False
+    shown = [l.strip() for l in stdout.splitlines()]
+    for text in (payload.get("result_str"), payload.get("result_repr"), repr(payload.get("result"))):
+        if text is None:
+            continue
+        want = [l.strip() for l in scrub_paths(f"result = {text}").splitlines()]
+        if any(shown[i:i + len(want)] == want for i in range(len(shown) - len(want) + 1)):
+            return True
+    return False
+
+
 async def _emit_step(phase: str, step_id: str, title: str, content: str = "", status: str = "ok") -> None:
     """Send a UI trace event (step_start / step_result) alongside the graph stream.
 
@@ -321,10 +344,10 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 stdout = scrub_paths((payload.get("stdout") or "")[:settings.max_execute_python_stdout_chars])
                 stderr_raw = scrub_paths(payload.get("stderr") or "")
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
-                result_line = f"\nresult = {payload['result']!r}" if payload.get("has_result") else ""
+                result_line = scrub_paths(f"\nresult = {payload['result']!r}") if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""
                 # The step shown to the user skips result_line when the code already printed that exact line.
-                shown_result = "" if result_line.strip() in stdout.splitlines() else result_line
+                shown_result = "" if _printed_result(payload, stdout) else result_line
                 prev_failed = payload.get("exit_code", 0) != 0
                 await _emit_step(
                     "step_result", step_id, title,

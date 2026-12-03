@@ -41,6 +41,20 @@ def test_execute_python_structured_result_preserves_stdout(tmp_path, monkeypatch
     assert payload["result_type"] == "int"
 
 
+def test_execute_python_sends_str_and_repr_of_the_original_result(tmp_path, monkeypatch):
+    from config import settings
+    from tools.sandbox import execute_python_code
+
+    monkeypatch.setattr(settings, "workspace_root", tmp_path / "workspaces")
+    monkeypatch.setattr(settings, "execution_backend", "local")
+
+    payload = json.loads(asyncio.run(execute_python_code("sess", "result = ('VNM', 123)")))
+
+    assert payload["result"] == ["VNM", 123]
+    assert payload["result_str"] == "('VNM', 123)"
+    assert payload["result_repr"] == "('VNM', 123)"
+
+
 def test_execute_python_without_result_keeps_stdout(tmp_path, monkeypatch):
     from config import settings
     from tools.sandbox import execute_python_code

@@ -16,9 +16,9 @@ from agents.tabular_agent.agent import TabularAgent
 from agents.tabular_agent.lang import pick
 from agents.tabular_agent.utils import message_text, scrub_paths
 from api.deps import SAFE_SESSION_ID, get_or_create_agent
-from rag.retriever.factory import make_retrieve_fn
 from api.openai_adapter import build_openai_response, openai_stream
 from config import settings
+from rag.retriever.factory import make_retrieve_fn
 from tools.sandbox import session_dir
 
 router = APIRouter(tags=["chat"])

@@ -65,6 +65,8 @@ except NameError:
     __agent_result_value = None
 else:
     __agent_has_result = True
+    __agent_result_str = str(__agent_result_value)
+    __agent_result_repr = repr(__agent_result_value)
     try:
         import numpy as __agent_np
         if isinstance(__agent_result_value, __agent_np.generic):
@@ -77,6 +79,8 @@ print({_RESULT_MARKER!r} + __agent_json.dumps({{
     "has_result": __agent_has_result,
     "result": __agent_result_value,
     "result_type": type(__agent_result_value).__name__ if __agent_has_result else None,
+    "result_str": __agent_result_str if __agent_has_result else None,
+    "result_repr": __agent_result_repr if __agent_has_result else None,
 }}, ensure_ascii=False, default=str))
 """
 
@@ -87,6 +91,8 @@ def _extract_structured_result(stdout_text: str) -> tuple[str, dict]:
         "has_result": False,
         "result": None,
         "result_type": None,
+        "result_str": None,
+        "result_repr": None,
     }
 
     for i in range(len(lines) - 1, -1, -1):
@@ -101,6 +107,8 @@ def _extract_structured_result(stdout_text: str) -> tuple[str, dict]:
             result_payload["has_result"] = bool(parsed.get("has_result"))
             result_payload["result"] = parsed.get("result")
             result_payload["result_type"] = parsed.get("result_type")
+            result_payload["result_str"] = parsed.get("result_str")
+            result_payload["result_repr"] = parsed.get("result_repr")
             del lines[i]
             break
 

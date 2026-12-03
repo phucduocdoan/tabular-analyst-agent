@@ -16,9 +16,13 @@ from agents.tabular_agent.node import (
     make_no_files_node,
     make_solve_node,
 )
-from agents.tabular_agent.utils import message_text, scrub_paths
-from agents.tabular_agent.prompt import NO_FILES_ANSWER, NO_FILES_ANSWER_EN, get_format_answer_system
+from agents.tabular_agent.prompt import (
+    NO_FILES_ANSWER,
+    NO_FILES_ANSWER_EN,
+    get_format_answer_system,
+)
 from agents.tabular_agent.state import TabularState
+from agents.tabular_agent.utils import message_text, scrub_paths
 from schemas.retrieval import RetrievedTable
 
 
@@ -274,15 +278,36 @@ def test_guard_execution_failed_hides_paths():
     assert "/home/x" not in g.error and "<workspace>/_agent_code.py" in g.error
 
 
-def test_step_output_does_not_repeat_a_result_line_the_code_printed():
+def _step_content(payload):
     async def go():
-        printed = _payload(stdout="result = 10\n", has_result=True, result=10)
-        silent = _payload(stdout="region units\n", has_result=True, result=10)
-        out = {}
-        for key, payload in (("printed", printed), ("silent", silent)):
-            events, _, _ = await _run_solve([payload], model_calls=[_ai_call("result = 10", "c1")])
-            out[key] = [d["content"] for n, d in events if n == "step_result" and d.get("id") == "step-1"][0]
-        return out
-    out = asyncio.run(go())
-    assert out["printed"] == "result = 10"
-    assert out["silent"] == "region units\n\nresult = 10".strip()
+        events, _, _ = await _run_solve([payload], model_calls=[_ai_call("result = 10", "c1")])
+        return next(d["content"] for n, d in events if n == "step_result" and d.get("id") == "step-1")
+    return asyncio.run(go())
+
+
+def test_step_output_does_not_repeat_a_result_line_the_code_printed():
+    assert _step_content(_payload(stdout="result = 10\n", has_result=True, result=10)) == "result = 10"
+    assert _step_content(_payload(stdout="region units\n", has_result=True, result=10)) == "region units\n\nresult = 10"
+
+
+@pytest.mark.parametrize("printed, result, result_str, result_repr", [
+    ("result = Gizmo", "Gizmo", "Gizmo", "'Gizmo'"),
+    ("result = ('VNM', 123)", ["VNM", 123], "('VNM', 123)", "('VNM', 123)"),
+    ("result = {2023: 6440}", {"2023": 6440}, "{2023: 6440}", "{2023: 6440}"),
+    ("  result = 6440  ", 6440, "6440", "np.int64(6440)"),
+    ("result = np.int64(6440)", 6440, "6440", "np.int64(6440)"),
+    ("result = a b\n0  1  2\n1  3  4", "a b\n0  1  2\n1  3  4", "a b\n0  1  2\n1  3  4", "DataFrame"),
+])
+def test_step_output_dedups_result_line_by_str_or_repr_of_the_original(printed, result, result_str, result_repr):
+    payload = _payload(stdout=printed + "\n", has_result=True, result=result, result_str=result_str, result_repr=result_repr)
+    assert _step_content(payload) == printed.strip()
+
+
+def test_step_output_appends_result_line_when_nothing_printed_matches():
+    payload = _payload(stdout="result = Widget\n", has_result=True, result="Gizmo", result_str="Gizmo", result_repr="'Gizmo'")
+    assert _step_content(payload) == "result = Widget\n\nresult = 'Gizmo'"
+
+
+def test_result_line_is_scrubbed_of_paths():
+    content = _step_content(_payload(has_result=True, result="/home/x/p/out.csv"))
+    assert "/home/x" not in content and "<path>/out.csv" in content
