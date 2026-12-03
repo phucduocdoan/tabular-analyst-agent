@@ -140,7 +140,7 @@ def test_solve_emits_file_and_failing_then_fixed_steps():
     assert s2_start["title"] == "Step 2: pandas code (fix after error)"
     assert s2_start["content"] == "result = 10"
     assert s2_result["status"] == "ok"
-    assert "result = 10" in s2_result["content"]
+    assert s2_result["content"] == "10"  # the code printed its result bare, so no server line is added
 
 
 def test_solve_truncates_long_code_and_output():
@@ -318,6 +318,31 @@ def test_tool_message_result_line_is_scrubbed_of_paths():
     asyncio.run(_run_solve([_payload(has_result=True, result="/home/x/p/out.csv")], model_calls=model))
     tool_text = seen[0][-1].content
     assert "/home/x" not in tool_text and "<path>/out.csv" in tool_text
+
+
+@pytest.mark.parametrize("printed", [
+    "RESULT: [{'region': 'East', 'units': 126}]",
+    "Result = [{'region': 'East', 'units': 126}]",
+    "result: [{'region': 'East', 'units': 126}]",
+    "Final result - [{'region': 'East', 'units': 126}]",
+    "[{'region': 'East', 'units': 126}]",
+])
+def test_step_output_dedups_labelled_or_bare_printed_result(printed):
+    res = [{"region": "East", "units": 126}]
+    payload = _payload(stdout=f"evidence\n{printed}\n", has_result=True, result=res, result_str=str(res), result_repr=repr(res))
+    assert _step_content(payload) == f"evidence\n{printed}"
+
+
+def test_step_output_dedups_labelled_multiline_result():
+    table = "a b\n0  1  2\n1  3  4"
+    payload = _payload(stdout="RESULT: a b\n0  1  2\n1  3  4\n", has_result=True, result=table, result_str=table, result_repr="DataFrame")
+    assert _step_content(payload) == "RESULT: a b\n0  1  2\n1  3  4"
+
+
+def test_step_output_keeps_server_line_when_a_table_row_merely_ends_with_the_result():
+    payload = _payload(stdout="0  North  50\n2  South  120\n", has_result=True, result=120, result_str="120", result_repr="120")
+    assert _step_content(payload).endswith("result = 120")
+    assert _step_content(payload).count("120") == 2
 
 
 def test_long_path_result_printed_by_the_code_is_still_deduped():

@@ -237,16 +237,25 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _printed_result(payload: dict, stdout: str) -> bool:
-    """True when the code already printed its own "result = ..." line (str or repr form, multi-line allowed)."""
+    """True when the code already printed its result: a line equal to TEXT or to a short "...result..." label + TEXT.
+
+    TEXT is str or repr of the original result; a multi-line TEXT must continue contiguously on the following lines.
+    """
     if not payload.get("has_result"):
         return False
     shown = [line.strip() for line in stdout.splitlines()]
     for text in (payload.get("result_str"), payload.get("result_repr"), repr(payload.get("result"))):
         if text is None or len(text) > settings.max_execute_python_stdout_chars:
             continue
-        want = [line.strip() for line in scrub_paths(f"result = {text}").splitlines()]
-        if any(shown[i:i + len(want)] == want for i in range(len(shown) - len(want) + 1)):
-            return True
+        want = [line.strip() for line in scrub_paths(text).splitlines()]
+        if not want or not want[0]:
+            continue
+        for i in range(len(shown) - len(want) + 1):
+            if shown[i + 1:i + len(want)] != want[1:] or not shown[i].endswith(want[0]):
+                continue
+            prefix = shown[i][:len(shown[i]) - len(want[0])]
+            if len(prefix) <= 30 and (not prefix or "result" in prefix.lower()):
+                return True
     return False
 
 
