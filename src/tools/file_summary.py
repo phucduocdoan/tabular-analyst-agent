@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +40,17 @@ def read_frame(path: Path, sheet: str | None = None) -> pd.DataFrame:
         return pd.read_excel(path, sheet_name=sheet or 0)
 
 
+def _is_iso_date(text: str) -> bool:
+    """The shape of an ISO date and a real calendar date ("2024-13-45" is neither)."""
+    if not _ISO_DATE.match(text):
+        return False
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 def column_type(series: pd.Series) -> str:
     if pd.api.types.is_bool_dtype(series):
         return "boolean"
@@ -49,7 +61,7 @@ def column_type(series: pd.Series) -> str:
     if pd.api.types.is_datetime64_any_dtype(series):
         return "date"
     values = series.dropna()
-    if len(values) and values.map(lambda v: isinstance(v, str) and bool(_ISO_DATE.match(v.strip()))).all():
+    if len(values) and values.map(lambda v: isinstance(v, str) and _is_iso_date(v.strip())).all():
         return "date"  # CSV dates arrive as text; ISO ones sort correctly as strings
     return "text"
 

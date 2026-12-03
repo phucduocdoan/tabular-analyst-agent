@@ -24,6 +24,7 @@ async def _noop_retrieve(_queries, _hyde_text, _top_k):
 
 
 STOPPED_NOTE = "(The user stopped this question before an answer was written. Do not answer it.)"
+ERROR_NOTE = "(This question ended with an error before an answer was written. Do not answer it.)"
 
 
 def _fresh_turn_state() -> dict[str, Any]:
@@ -184,10 +185,12 @@ class TabularAgent(BaseAgent):
         steps: dict[str, dict[str, str]] = {}  # this turn's trace, saved with the answer message
         streamed: set[str] = set()  # nodes whose answer already went out token by token
         answer_text: list[str] = []  # what format_answer streamed, to catch a fallback that replaced it
+        failed = False  # a timeout or an exception: the question gets an error note instead of staying unanswered
         try:
             while True:
                 remaining = deadline - loop.time()
                 if remaining <= 0:
+                    failed = True
                     yield {"event": "error", "reason": "timeout",
                            "detail": f"stream exceeded {timeout}s"}
                     return
@@ -196,6 +199,7 @@ class TabularAgent(BaseAgent):
                 except StopAsyncIteration:
                     break
                 except asyncio.TimeoutError:
+                    failed = True
                     yield {"event": "error", "reason": "timeout",
                            "detail": f"stream exceeded {timeout}s"}
                     return
@@ -269,8 +273,16 @@ class TabularAgent(BaseAgent):
                         "content": content if output is not None else "",
                         "raw": str(output) if output is not None else "",
                     }
+        except Exception:
+            failed = True
+            raise
         finally:
             await events.aclose()
+            if failed:
+                try:
+                    await self.mark_stopped(thread_id, error=True)
+                except Exception:
+                    logger.exception("could not close the failed turn")
 
         try:
             await self._save_steps(config, list(steps.values()))
@@ -278,8 +290,8 @@ class TabularAgent(BaseAgent):
             logger.exception("could not save the steps of this turn")
         yield {"event": "done"}
 
-    async def mark_stopped(self, thread_id: str | None = None) -> None:
-        """The client stopped a turn before an answer was saved: close it with a short note.
+    async def mark_stopped(self, thread_id: str | None = None, error: bool = False) -> None:
+        """A turn ended without an answer (client stopped it, or it timed out / failed): close it with a short note.
 
         Otherwise the unanswered question stays last in the thread and the next answer would address both.
         """
@@ -289,8 +301,10 @@ class TabularAgent(BaseAgent):
         messages = await self.get_messages(thread_id)
         if not messages or messages[-1].type != "human":
             return
-        note = AIMessage(content=STOPPED_NOTE, additional_kwargs={"stopped": True})
-        await self._graph.aupdate_state(config, {"messages": [note]}, as_node="__start__")
+        kwargs = {"stopped": True, **({"error": True} if error else {})}
+        note = AIMessage(content=ERROR_NOTE if error else STOPPED_NOTE, additional_kwargs=kwargs)
+        # saved as the last node of a run, so no step of the stopped run stays queued
+        await self._graph.aupdate_state(config, {"messages": [note]}, as_node="format_answer")
 
     async def _save_steps(self, config: dict, steps: list[dict[str, str]]) -> None:
         """Attach the turn's trace to its answer message, so a reopened thread can show it again."""

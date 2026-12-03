@@ -105,3 +105,13 @@ def test_infinite_values_are_counted_and_left_out_of_min_max_mean(tmp_path):
     f.write_text("v\n1\n3\ninf\n")
     col = summarize(f)["columns"][0]
     assert col["nonfinite"] == 1 and (col["min"], col["max"], col["mean"]) == (1.0, 3.0, 2.0)
+
+
+def test_impossible_dates_are_not_typed_as_date(tmp_path):
+    f = tmp_path / "t.csv"
+    f.write_text("d,region\n2024-13-45,N\n2025-02-30,S\n")
+    cols = {c["name"]: c for c in summarize(f)["columns"]}
+    assert cols["d"]["type"] == "text"
+    g = tmp_path / "u.csv"
+    g.write_text("d,region\n2024-02-29,N\n2025-01-10 08:30:00,S\n")
+    assert {c["name"]: c for c in summarize(g)["columns"]}["d"]["type"] == "date"

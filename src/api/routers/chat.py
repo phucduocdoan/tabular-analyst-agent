@@ -68,13 +68,22 @@ async def session_messages(session_id: str, req: Request) -> list[dict]:
     return [
         {"role": "user" if m.type == "human" else "assistant", "text": text, **_steps_field(m), **_stopped_field(m)}
         for m in state
-        if m.type in {"human", "ai"} and (text := message_text(m.content).strip())
+        if m.type in {"human", "ai"} and (text := _display_text(m))
     ]
 
 
 def _stopped_field(message) -> dict:
-    """A note that closes a turn the user stopped (the UI shows it as a notice, not as an answer)."""
-    return {"stopped": True} if message.type == "ai" and message.additional_kwargs.get("stopped") else {}
+    """A note that closes a turn without an answer (the UI shows it as a notice, not as an answer)."""
+    if message.type != "ai" or not message.additional_kwargs.get("stopped"):
+        return {}
+    return {"stopped": True, **({"failed": True} if message.additional_kwargs.get("error") else {})}
+
+
+def _display_text(message) -> str:
+    """What a client may show for a message: the model-only note of a closed turn becomes a user-facing line."""
+    if message.type == "ai" and message.additional_kwargs.get("stopped"):
+        return "Ended with an error before an answer." if message.additional_kwargs.get("error") else "Stopped before an answer."
+    return message_text(message.content).strip()
 
 
 def _steps_field(message) -> dict:
@@ -85,6 +94,15 @@ def _steps_field(message) -> dict:
     return {"steps": [
         {**s, **{k: scrub_paths(str(s.get(k) or "")) for k in ("input", "content")}} for s in steps
     ]}
+
+
+async def _close_stopped(agent: TabularAgent, session_id: str) -> None:
+    """The client left mid-turn: close the unanswered question, even though this task is being cancelled."""
+    with anyio.CancelScope(shield=True):
+        try:
+            await agent.mark_stopped(session_id)
+        except Exception:
+            logger.exception("could not mark the stopped turn")
 
 
 @router.post("/api/chat/stream")
@@ -117,11 +135,7 @@ async def chat_stream(request: ChatRequest, req: Request) -> StreamingResponse:
             async for event in agent.stream(request.message, thread_id=request.session_id):
                 yield f"data: {json.dumps(_ui_event(event), ensure_ascii=False)}\n\n"
         except (asyncio.CancelledError, GeneratorExit):  # the client pressed Stop or went away
-            with anyio.CancelScope(shield=True):
-                try:
-                    await agent.mark_stopped(request.session_id)
-                except Exception:
-                    logger.exception("could not mark the stopped turn")
+            await _close_stopped(agent, request.session_id)
             raise
         except Exception as exc:
             error = {"event": "error", "message": scrub_paths(str(exc))}
@@ -163,6 +177,9 @@ async def openai_chat_completions(request: ChatCompletionRequest, req: Request):
             try:
                 async for frame in openai_stream(events, request.model, req_id):
                     yield frame
+            except (asyncio.CancelledError, GeneratorExit):  # the client went away
+                await _close_stopped(agent, session_id)
+                raise
             except Exception as exc:
                 error_chunk = {
                     "id": req_id,
