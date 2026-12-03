@@ -22,7 +22,7 @@ function fmtCell(text) {
 // header: the column title; cells: its body cells as strings. Returns the cells to display.
 function fmtColumn(header, cells) {
   if (isIdHeader(header)) return cells;
-  const valued = cells.map(c => c.trim()).filter(c => /^[-+]?\d+(\.\d+)?$/.test(c));  // only plain numbers count: empty, "Total", "2024 (est.)" do not
+  const valued = cells.map(c => c.trim()).filter(c => /^[-+]?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(c));  // only plain numbers count: empty, "Total", "2024 (est.)" do not
   if (valued.length && valued.every(c => /^\d{4}$/.test(c) && +c >= 1900 && +c <= 2100)) return cells;  // a year column: whole numbers only
   return cells.map(fmtCell);
 }

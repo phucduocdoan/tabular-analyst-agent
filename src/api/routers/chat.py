@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import aclosing
 import uuid
+from contextlib import aclosing
 from datetime import datetime, timezone
 
 import anyio

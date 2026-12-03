@@ -85,5 +85,5 @@ def test_review_header_cases(header, cell, shown):
 
 def test_year_check_counts_only_plain_numbers():
     assert _run('fmtColumn("Release", ["2023", "2024 (est.)"])') == ["2023", "2024 (est.)"]
-    assert _run('fmtColumn("Release", ["2023", "2024 (est.)"])') != ["2,023", "2024 (est.)"]
+    assert _run('fmtColumn("Count", ["1950", "12,000"])') == ["1,950", "12,000"]
     assert _run('fmtColumn("Revenue", ["2023", "5000"])') == ["2,023", "5,000"]

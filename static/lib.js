@@ -49,8 +49,8 @@ function inlineParts(text) {
 
 // ── Answer check: how many numbers of the answer appear in the saved pandas output ──
 // Same boundaries on both sides: a number is not part of a word, a date, a code or a comma list.
-const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,/:-])[-+]?${NUM_BODY}(?![\w-]|[.,/:]\d)`, 'g');
-const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,:]|\w[-/])-?${NUM_BODY}(?![\w]|[.,/:-]\d)`, 'g');
+const ANSWER_NUM = new RegExp(String.raw`(?<![\w.,/-]|\d:)[-+]?${NUM_BODY}(?![\w-]|[.,/:]\d)`, 'g');
+const OUTPUT_NUM = new RegExp(String.raw`(?<![\w.,]|\w[-/]|\d:)-?${NUM_BODY}(?![\w]|[.,/:-]\d)`, 'g');
 const toNumber = s => parseFloat(s.replace(/,/g, ''));
 const isCodeStep = s => /pandas code/i.test(s.name || '') && s.status !== 'error';
 
