@@ -197,7 +197,7 @@ def test_disconnect_right_after_the_timeout_frame_still_saves_the_error_note(tmp
             scope.cancel()  # the server cancels the response task when the client leaves
             try:
                 await frames.aclose()  # right after the timeout frame; awaits here are cancelled too
-            except BaseException:
+            except (anyio.get_cancelled_exc_class(), GeneratorExit):
                 pass
         return await agent.get_messages("s")
 
