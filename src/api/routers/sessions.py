@@ -77,6 +77,7 @@ async def delete_session(session_id: str, req: Request) -> dict:
     shutil.rmtree(workspace, ignore_errors=True)
     await catalog_store.delete_session(session_id)
     await index_status_store.delete_session(session_id)
+    await req.app.state.checkpointer.adelete_thread(session_id)
     return {"ok": True}
 
 

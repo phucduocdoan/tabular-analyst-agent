@@ -125,3 +125,42 @@ def test_upload_rejections_are_english(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "max_upload_mb", 0)
     big = client.post(f"/api/upload/{sid}", files={"file": ("a.csv", b"a,b\n1,2\n")})
     assert (big.status_code, big.json()["detail"]) == (413, "File exceeds 0 MB")
+
+
+def test_openai_stream_signals_a_timeout_before_done():
+    from api.openai_adapter import openai_stream
+
+    async def events():
+        yield {"event": "token", "text": "partial"}
+        yield {"event": "error", "reason": "timeout", "detail": "stream exceeded 180s"}
+
+    async def run():
+        return [f async for f in openai_stream(events(), "m", "id")]
+
+    frames = asyncio.run(run())
+    assert frames[-1] == "data: [DONE]\n\n"
+    last = json.loads(frames[-2][6:])
+    assert last["choices"][0]["finish_reason"] == "stop"
+    assert last["choices"][0]["delta"]["content"] == "[error] stream exceeded 180s"
+
+
+def test_delete_session_removes_its_checkpoints(tmp_path, monkeypatch):
+    from langgraph.checkpoint.memory import MemorySaver
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    sid = "a" * 32
+    (tmp_path / sid).mkdir()
+    saver = MemorySaver()
+    other = {"configurable": {"thread_id": "other", "checkpoint_ns": ""}}
+    mine = {"configurable": {"thread_id": sid, "checkpoint_ns": ""}}
+    from langgraph.checkpoint.base import empty_checkpoint
+    for cfg in (mine, other):
+        asyncio.run(saver.aput(cfg, empty_checkpoint(), {}, {}))
+    monkeypatch.setattr(sessions_mod.catalog_store, "delete_session", AsyncMock())
+    monkeypatch.setattr(sessions_mod.index_status_store, "delete_session", AsyncMock())
+    app = FastAPI()
+    app.include_router(sessions_mod.router)
+    app.state.agents = {}
+    app.state.checkpointer = saver
+    assert TestClient(app).delete(f"/api/session/{sid}").status_code == 200
+    assert asyncio.run(saver.aget_tuple(mine)) is None
+    assert asyncio.run(saver.aget_tuple(other)) is not None

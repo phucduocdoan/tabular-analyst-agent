@@ -73,6 +73,10 @@ async def openai_stream(
                 model, req_id,
                 _tool_call_delta(tool_call_index[call_id], call_id, ev.get("name") or "", ev.get("input")),
             ))
+        elif kind == "error":
+            # a timeout ends the stream without "done": say so, as the exception path of the route does
+            detail = ev.get("detail") or ev.get("reason") or "error"
+            yield _sse(_chunk(model, req_id, {"content": f"[error] {detail}"}, finish_reason="stop"))
         elif kind == "done":
             yield _sse(_chunk(model, req_id, {}, finish_reason="stop"))
 
