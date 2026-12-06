@@ -368,7 +368,7 @@ def make_solve_node(model, profile_cache: dict, schema_mode: str) -> Callable:
                 stdout = scrub_paths((payload.get("stdout") or "")[:settings.max_execute_python_stdout_chars])
                 stderr_raw = scrub_paths(payload.get("stderr") or "")
                 stderr = stderr_raw if len(stderr_raw) <= 2000 else "[...truncated head...]\n" + stderr_raw[-2000:]
-                result_line = scrub_paths(f"\nresult = {payload['result']!r}") if payload.get("has_result") else ""
+                result_line = scrub_paths(_clip(f"\nresult = {payload['result']!r}", settings.max_execute_python_stdout_chars)) if payload.get("has_result") else ""
                 err_line = f"\n[stderr] {stderr}" if stderr else ""
                 # The step shown to the user skips result_line when the code already printed that exact line.
                 shown_result = "" if _printed_result(payload, stdout) else result_line

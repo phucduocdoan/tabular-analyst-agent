@@ -382,3 +382,25 @@ def test_long_path_result_printed_by_the_code_is_still_deduped():
 def test_result_line_is_scrubbed_of_paths():
     content = _step_content(_payload(has_result=True, result="/home/x/p/out.csv"))
     assert "/home/x" not in content and "<path>/out.csv" in content
+
+
+def test_tool_message_result_line_is_clipped_to_the_stdout_cap_before_scrubbing(monkeypatch):
+    monkeypatch.setattr("agents.tabular_agent.node.settings.max_execute_python_stdout_chars", 100)
+    seen, scrubbed = [], []
+    import agents.tabular_agent.node as node_mod
+    real = node_mod.scrub_paths
+
+    def spy(text):
+        scrubbed.append(len(text))
+        return real(text)
+
+    monkeypatch.setattr(node_mod, "scrub_paths", spy)
+
+    async def model(messages):
+        seen.append(messages)
+        return _ai_call("result = big", "c1")
+
+    asyncio.run(_run_solve([_payload(has_result=True, result=list(range(5000)))], model_calls=model))
+    tool_text = seen[0][-1].content
+    assert len(tool_text) < 300 and "truncated" in tool_text
+    assert max(scrubbed) < 300  # scrub_paths never sees the full result line
