@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
+import anyio
 from langchain_core.messages import AIMessage
 from loguru import logger
 
@@ -280,7 +281,10 @@ class TabularAgent(BaseAgent):
             await events.aclose()
             if failed:
                 try:
-                    await self.mark_stopped(thread_id, error=True)
+                    # shielded: a client that leaves right after the timeout frame cancels this task, and the
+                    # note must still say "error", not the "stopped" a disconnect would write
+                    with anyio.CancelScope(shield=True):
+                        await self.mark_stopped(thread_id, error=True)
                 except Exception:
                     logger.exception("could not close the failed turn")
 

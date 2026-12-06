@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import anyio
+import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from agents.tabular_agent.agent import ERROR_NOTE, STOPPED_NOTE, TabularAgent
@@ -166,3 +170,37 @@ def test_openai_stream_disconnect_closes_the_turn(tmp_path, monkeypatch):
         return [m.type for m in await agent.get_messages("s")]
 
     assert asyncio.run(run()) == ["human", "ai"]
+
+
+def test_disconnect_right_after_the_timeout_frame_still_saves_the_error_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    (tmp_path / "s").mkdir()
+    monkeypatch.setattr(settings, "agent_stream_timeout_seconds", 0.3)
+    app = FastAPI()
+    app.include_router(chat_mod.router)
+
+    async def run():
+        # a real database: its awaits really suspend, so a cancelled scope can interrupt the close
+        async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+            agent = _agent(saver, slow=True)
+            app.state.agents = {"s": agent}
+            return await _timeout_then_leave(agent, app)
+
+    async def _timeout_then_leave(agent, app):
+        req = SimpleNamespace(app=app)
+        response = await chat_mod.chat_stream(chat_mod.ChatRequest(session_id="s", message="Slow?"), req)
+        frames = response.body_iterator
+        seen = []
+        while not seen or json.loads(seen[-1][6:]).get("reason") != "timeout":
+            seen.append(await frames.__anext__())
+        with anyio.CancelScope() as scope:
+            scope.cancel()  # the server cancels the response task when the client leaves
+            try:
+                await frames.aclose()  # right after the timeout frame; awaits here are cancelled too
+            except BaseException:
+                pass
+        return await agent.get_messages("s")
+
+    messages = asyncio.run(run())
+    assert [m.type for m in messages] == ["human", "ai"]
+    assert messages[-1].content == ERROR_NOTE and messages[-1].additional_kwargs == {"stopped": True, "error": True}
