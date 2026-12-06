@@ -164,3 +164,38 @@ def test_delete_session_removes_its_checkpoints(tmp_path, monkeypatch):
     assert TestClient(app).delete(f"/api/session/{sid}").status_code == 200
     assert asyncio.run(saver.aget_tuple(mine)) is None
     assert asyncio.run(saver.aget_tuple(other)) is not None
+
+
+def test_failed_checkpoint_delete_keeps_the_workspace_so_the_request_can_be_retried(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    sid = "b" * 32
+    (tmp_path / sid).mkdir()
+    saver = MagicMock()
+    saver.adelete_thread = AsyncMock(side_effect=RuntimeError("database is locked"))
+    app = FastAPI()
+    app.include_router(sessions_mod.router)
+    app.state.agents = {}
+    app.state.checkpointer = saver
+    try:
+        TestClient(app).delete(f"/api/session/{sid}")
+    except RuntimeError:
+        pass
+    assert (tmp_path / sid).exists()
+
+
+def test_non_streaming_openai_response_reports_a_timeout(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(settings, "workspace_root", tmp_path)
+    monkeypatch.setattr(settings, "agent_stream_timeout_seconds", 0.3)
+    (tmp_path / "s").mkdir()
+    from tests.unit.agent.test_stopped_turn import _agent  # slow node, real TabularAgent.stream
+    from langgraph.checkpoint.memory import MemorySaver
+    agent = _agent(MemorySaver(), slow=True)
+    app = FastAPI()
+    app.include_router(chat_mod.router)
+    app.state.agents = {"s": agent}
+    body = chat_mod.ChatCompletionRequest(
+        messages=[chat_mod.OpenAIMessage(role="user", content="Q?")], stream=False, session_id="s")
+    response = asyncio.run(chat_mod.openai_chat_completions(body, SimpleNamespace(app=app)))
+    choice = response["choices"][0]
+    assert choice["message"]["content"] == "[error] stream exceeded 0.3s" and choice["finish_reason"] == "stop"

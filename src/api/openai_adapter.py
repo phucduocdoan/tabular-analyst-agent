@@ -101,6 +101,9 @@ async def build_openai_response(
                 parts.append(text)
         elif kind == "replace" and ev.get("text"):
             parts[:] = [ev["text"]]
+        elif kind == "error":
+            # same wording as the stream route; the turn ended without "done"
+            parts.append(f"[error] {ev.get('detail') or ev.get('reason') or 'error'}")
         elif kind == "tool_start":
             call_id = ev.get("id") or f"call_{uuid.uuid4().hex[:8]}"
             if call_id in seen_ids:

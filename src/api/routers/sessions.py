@@ -74,10 +74,11 @@ async def delete_session(session_id: str, req: Request) -> dict:
     if not workspace.exists():
         raise HTTPException(404, "Session not found")
     req.app.state.agents.pop(session_id, None)
+    # first, so a failed delete leaves the workspace in place and the request can be retried
+    await req.app.state.checkpointer.adelete_thread(session_id)
     shutil.rmtree(workspace, ignore_errors=True)
     await catalog_store.delete_session(session_id)
     await index_status_store.delete_session(session_id)
-    await req.app.state.checkpointer.adelete_thread(session_id)
     return {"ok": True}
 
 
