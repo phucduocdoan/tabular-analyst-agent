@@ -460,7 +460,7 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
         except Exception:
             content = ""
 
-        return {"messages": [AIMessage(content=content or str(result))]}
+        return {"messages": [AIMessage(content=content or _clip(str(result), settings.max_execute_python_stdout_chars))]}
 
     return format_answer_node
 

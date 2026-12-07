@@ -45,3 +45,25 @@ def test_large_result_repr_is_clipped_with_marker():
 
 def test_small_result_is_sent_unchanged():
     assert "Kết quả đã tính: 6440\n" in _run(6440)
+
+
+class _FailingModel:
+    async def ainvoke(self, *_a, **_k):
+        raise RuntimeError("model down")
+
+
+def test_fallback_answer_is_clipped_when_the_model_fails():
+    limit = settings.max_execute_python_stdout_chars
+    result = list(range(limit))
+    node = make_format_answer_node(_FailingModel(), "general")
+    state = {
+        "messages": [HumanMessage(content="q")],
+        "last_result": result,
+        "last_evidence": "",
+        "last_source_files": [],
+        "last_error": None,
+    }
+    text = asyncio.run(node(state))["messages"][0].content
+    full = len(str(result))
+    assert text.startswith(str(result)[:limit])
+    assert text.endswith(f"[... truncated {full - limit} chars]")
