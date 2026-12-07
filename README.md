@@ -1,5 +1,19 @@
 # tabular-analyst-agent
 
+Ask a question in plain language over a folder of CSV and Excel files and get the number back, with the calculation behind it. No formulas to write.
+
+- **Finds the right file on its own.** Each uploaded file is summarized and indexed. On the benchmark below it picked the right table for all 19 questions, among 20 files with the same columns.
+- **Calculates instead of guessing.** The model does not do the arithmetic: the agent writes pandas code and runs it in a separate process; when the code fails, it reads the error and tries again.
+- **Shows its work.** Each answer comes with the code and output behind it. Click a number in a result table to see where it came from; a badge flags numbers the output does not contain.
+
+**Benchmark.** 17 of 19 right (hard 9/9, complex 8/10) on 19 questions I wrote over the public financial statements of five Vietnamese listed companies, run once with Gemini 3.8 Flash on 30 Nov 2026. A small benchmark I wrote myself, so a sanity check rather than a production accuracy figure. Both misses had the right digits; the scorer misread the thousands separators.
+
+Personal project, sole author: agent, retrieval, evaluation, API and UI. I write the specs, tests and evals; AI coding agents do much of the typing. Demo video and screenshots: [phucduocdoan.github.io/work/ai-data-analyst](https://phucduocdoan.github.io/work/ai-data-analyst/).
+
+The technical documentation below is in Vietnamese.
+
+---
+
 Chat với dữ liệu bảng (CSV/XLSX): upload → indexed vào pgvector → hỏi bằng tiếng Việt → LangGraph agent sinh pandas code trong sandbox → trả kết quả (số, chuỗi, bool).
 
 Hỗ trợ hai schema mode (`general` / `bctc`) và hai entry point (chat streaming qua FastAPI, batch runner cho pipeline eval).
