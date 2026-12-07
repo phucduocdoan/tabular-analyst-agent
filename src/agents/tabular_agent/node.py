@@ -446,7 +446,7 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
         sources = state.get("last_source_files") or []
         prompt = (
             f"Câu hỏi: {question}\n\n"
-            f"Kết quả đã tính: {_clip(repr(result), settings.max_execute_python_stdout_chars)}\n\n"
+            f"Kết quả đã tính: {scrub_paths(_clip(repr(result), settings.max_execute_python_stdout_chars))}\n\n"
             f"Bằng chứng stdout:\n{evidence}\n\n"
             f"Nguồn: {', '.join(sources) if sources else 'không rõ'}"
         )
@@ -460,7 +460,7 @@ def make_format_answer_node(model, schema_mode: str) -> Callable:
         except Exception:
             content = ""
 
-        return {"messages": [AIMessage(content=content or _clip(str(result), settings.max_execute_python_stdout_chars))]}
+        return {"messages": [AIMessage(content=content or scrub_paths(_clip(str(result), settings.max_execute_python_stdout_chars)))]}
 
     return format_answer_node
 

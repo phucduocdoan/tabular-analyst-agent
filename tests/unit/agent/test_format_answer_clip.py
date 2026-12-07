@@ -67,3 +67,22 @@ def test_fallback_answer_is_clipped_when_the_model_fails():
     full = len(str(result))
     assert text.startswith(str(result)[:limit])
     assert text.endswith(f"[... truncated {full - limit} chars]")
+
+
+PATH_RESULT = "/home/someone/proj/workspaces/abc123/out.csv"
+
+
+def test_path_valued_result_is_scrubbed_in_prompt_and_fallback():
+    prompt = _run(PATH_RESULT)
+    assert "/home/someone" not in prompt
+    assert "<workspace>/out.csv" in prompt
+    node = make_format_answer_node(_FailingModel(), "general")
+    state = {
+        "messages": [HumanMessage(content="q")],
+        "last_result": PATH_RESULT,
+        "last_evidence": "",
+        "last_source_files": [],
+        "last_error": None,
+    }
+    text = asyncio.run(node(state))["messages"][0].content
+    assert text == "<workspace>/out.csv"
